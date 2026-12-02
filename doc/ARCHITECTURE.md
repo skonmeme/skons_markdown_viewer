@@ -63,7 +63,7 @@ doc/                       이 문서와 논의 사항
 `ViewerController`(`NSWindowController` 하위 클래스)가 창 하나를 맡습니다.
 
 - 창 위쪽에는 검색 막대(`find_bar.rs`)가, 그 아래에는 `WKWebView`가 있습니다. 둘을 담은 콘텐츠 뷰는 페이지 배경색을 칠한 `NSBox`라서, 페이지가 그려지기 전에도 다른 색이 비치지 않습니다.
-- 제목 막대는 투명하게 두어(`titlebarAppearsTransparent`) 창의 배경색, 곧 테마의 창 배경색이 보이게 합니다. macOS는 제목 글자의 색을 바꾸는 방법을 주지 않으므로, macOS의 제목은 숨기고(`titleVisibility`) 표준 버튼들이 든 제목 막대 뷰에 `TitleLabel`(`theme.rs`)을 넣어 제목을 그립니다. 전체 화면에서는 제목 막대 뷰가 버튼과 함께 옮겨 가므로 제목도 따라갑니다. 제목 글은 `synchronizeWindowTitleWithDocumentName`을 가로채 AppKit이 정한 창 제목으로 맞춥니다. 탭 막대의 제목은 AppKit이 그대로 그립니다.
+- 제목 막대는 투명하게 두어(`titlebarAppearsTransparent`) 창의 배경색, 곧 테마의 창 배경색이 보이게 합니다. macOS는 제목 글자의 색을 바꾸는 방법을 주지 않으므로, macOS의 제목은 숨기고(`titleVisibility`) 표준 버튼들이 든 제목 막대 뷰에 `TitleLabel`(`theme.rs`)을 넣어 제목을 그립니다. 제목은 macOS 26의 제목처럼 창 버튼 오른쪽 16 pt 뒤에서 시작하고, 길면 가운데를 줄입니다. 전체 화면에서는 제목 막대 뷰가 버튼과 함께 옮겨 가므로 제목도 따라갑니다. 제목 글은 `synchronizeWindowTitleWithDocumentName`을 가로채 AppKit이 정한 창 제목으로 맞춥니다. 탭 막대의 제목은 AppKit이 그대로 그립니다.
 - 첫 창은 저장된 위치·크기로 열리고, 그 뒤 창은 계단식으로 엇갈려 열립니다.
 - 웹 뷰는 다음처럼 설정합니다.
   - `smv` URL 스킴 처리기를 연결합니다.
