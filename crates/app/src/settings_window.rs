@@ -10,27 +10,29 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAlert, NSAlertFirstButtonReturn, NSAlertStyle, NSBackingStoreType, NSBorderType, NSBox,
-    NSBoxType, NSButton, NSColor, NSColorWell, NSControl, NSControlStateValueOff,
-    NSControlStateValueOn, NSControlTextEditingDelegate, NSEvent, NSEventMask, NSFont, NSGridCell,
-    NSGridCellPlacement, NSGridRow, NSGridView, NSImage, NSImageView, NSLayoutAttribute,
-    NSLayoutConstraint, NSMenuItem, NSPopUpButton, NSResponder, NSScrollView, NSSearchField,
-    NSSearchFieldDelegate, NSSecureTextField, NSSlider, NSStackView, NSStepper, NSTableCellView,
-    NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle,
-    NSTextField, NSTextFieldDelegate, NSTextView, NSUserInterfaceLayoutOrientation, NSView,
-    NSViewBoundsDidChangeNotification, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectView, NSWindow, NSWindowController, NSWindowDelegate, NSWindowStyleMask,
+    NSAlert, NSAlertFirstButtonReturn, NSBackingStoreType, NSBorderType, NSBox, NSBoxType,
+    NSButton, NSColor, NSColorWell, NSControl, NSControlStateValueOff, NSControlStateValueOn,
+    NSControlTextEditingDelegate, NSEvent, NSEventMask, NSFont, NSGridCell, NSGridCellPlacement,
+    NSGridRow, NSGridView, NSImage, NSImageView, NSLayoutAttribute, NSLayoutConstraint, NSMenuItem,
+    NSPopUpButton, NSResponder, NSScrollView, NSSearchField, NSSearchFieldDelegate,
+    NSSecureTextField, NSSlider, NSStackView, NSStepper, NSTableCellView, NSTableColumn,
+    NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle, NSTextField,
+    NSTextFieldDelegate, NSTextView, NSUserInterfaceLayoutOrientation, NSView,
+    NSViewBoundsDidChangeNotification, NSWindow, NSWindowController, NSWindowDelegate,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{
     NSArray, NSEdgeInsets, NSIndexSet, NSInteger, NSNotification, NSNotificationCenter, NSObject,
     NSPoint, NSRect, NSSize,
 };
 use smv_core::settings::{
-    AiModel, ColorMode, FIXED_MARGIN_MAX, FIXED_MARGIN_MIN, FONT_SIZE_MAX, FONT_SIZE_MIN,
-    LINE_HEIGHT_MAX, LINE_HEIGHT_MIN, MAX_TOKENS_STEPS, MarginMode, ModelOption, Settings,
+    AiModel, FIXED_MARGIN_MAX, FIXED_MARGIN_MIN, FONT_SIZE_MAX, FONT_SIZE_MIN, LINE_HEIGHT_MAX,
+    LINE_HEIGHT_MIN, MAX_TOKENS_STEPS, MarginMode, ModelOption, SETTINGS_WINDOW_FONT_SIZE,
+    Settings, Theme, WINDOW_FONT_SIZE_MAX, WINDOW_FONT_SIZE_MIN,
 };
 use smv_core::settings_search::{self, Group, Row};
 
+use crate::theme::{self, TitleLabel};
 use crate::util::{self, color, ns};
 use crate::{afm, fonts, settings_store};
 
@@ -41,10 +43,22 @@ const SYSTEM_FONT_TAG: isize = 1;
 const TAG_LATIN: isize = 1;
 const TAG_KOREAN: isize = 2;
 const TAG_MONOSPACE: isize = 3;
-const TAG_TEXT_COLOR: isize = 1;
-const TAG_BACKGROUND_COLOR: isize = 2;
+const TAG_WINDOW_FONT: isize = 4;
+const TAG_PAGE_TEXT: isize = 1;
+const TAG_PAGE_BACKGROUND: isize = 2;
+const TAG_WINDOW_TEXT: isize = 3;
+const TAG_WINDOW_BACKGROUND: isize = 4;
 const TAG_URL: isize = 1;
 const TAG_MODEL: isize = 2;
+
+/// The themes and their names, in the order of their radio buttons
+/// (STANDARD §9.1).
+const THEMES: [Theme; 4] = [Theme::Light, Theme::Dark, Theme::System, Theme::Custom];
+const THEME_NAMES: [&str; 4] = ["Light", "Dark", "System", "Custom"];
+/// Names of the two color wells of a row of colors.
+const COLOR_NAMES: [&str; 2] = ["Text", "Background"];
+/// Index of the Theme group in the list.
+const THEME_GROUP: usize = 0;
 
 /// Width of the label column of every group.
 const LABEL_WIDTH: f64 = 120.0;
@@ -92,9 +106,10 @@ impl FlippedView {
 }
 
 struct Controls {
-    font_set: Retained<NSPopUpButton>,
-    remove: Retained<NSButton>,
-    rename: Retained<NSButton>,
+    /// Radio buttons in the order of [`THEMES`].
+    themes: [Retained<NSButton>; 4],
+    page_text: Retained<NSColorWell>,
+    page_background: Retained<NSColorWell>,
     latin: Retained<NSPopUpButton>,
     korean: Retained<NSPopUpButton>,
     monospace: Retained<NSPopUpButton>,
@@ -102,10 +117,11 @@ struct Controls {
     size_stepper: Retained<NSStepper>,
     line_height_field: Retained<NSTextField>,
     line_height_stepper: Retained<NSStepper>,
-    color_automatic: Retained<NSButton>,
-    color_custom: Retained<NSButton>,
-    text_color: Retained<NSColorWell>,
-    background_color: Retained<NSColorWell>,
+    window_text: Retained<NSColorWell>,
+    window_background: Retained<NSColorWell>,
+    window_font: Retained<NSPopUpButton>,
+    window_font_size_field: Retained<NSTextField>,
+    window_font_size_stepper: Retained<NSStepper>,
     margin_automatic: Retained<NSButton>,
     margin_fixed: Retained<NSButton>,
     margin_slider: Retained<NSSlider>,
@@ -138,6 +154,7 @@ struct GroupInfo {
     /// SF Symbol shown next to the title in the sidebar.
     symbol: &'static str,
     view: Retained<NSView>,
+    heading: Retained<NSTextField>,
     rows: Vec<RowInfo>,
 }
 
@@ -149,7 +166,8 @@ struct Ui {
     list: Retained<NSScrollView>,
     document: Retained<NSView>,
     no_results: Retained<NSTextField>,
-    sidebar_view: Retained<NSView>,
+    /// Filled with the window background color (STANDARD §8).
+    sidebar_view: Retained<NSBox>,
     sidebar_width: Retained<NSLayoutConstraint>,
     /// Where the list starts; it does not move when the sidebar widens over it.
     list_leading: Retained<NSLayoutConstraint>,
@@ -191,6 +209,8 @@ struct OptionRow {
 #[derive(Default)]
 pub struct SettingsIvars {
     ui: OnceCell<Ui>,
+    /// The window title drawn by the app (STANDARD §8).
+    title: OnceCell<TitleLabel>,
     /// Groups listed in the sidebar, as indices into the groups.
     shown_groups: RefCell<Vec<usize>>,
     /// Set while the sidebar follows the list, so that it does not scroll.
@@ -326,38 +346,36 @@ define_class!(
             self.narrow_sidebar();
         }
 
-        #[unsafe(method(smvSelectFontSet:))]
-        fn select_font_set(&self, sender: &NSPopUpButton) {
-            let Some(name) = sender.titleOfSelectedItem() else {
+        #[unsafe(method(smvThemeChanged:))]
+        fn theme_changed(&self, _sender: Option<&AnyObject>) {
+            let Some(ui) = self.ui() else {
                 return;
             };
-            let name = name.to_string();
-            settings_store::update(self.mtm(), |s| s.select_font_set(&name));
-        }
-
-        #[unsafe(method(smvAddFontSet:))]
-        fn add_font_set(&self, _sender: Option<&AnyObject>) {
-            settings_store::update(self.mtm(), |s| {
-                s.duplicate_active_font_set();
-            });
-        }
-
-        #[unsafe(method(smvRemoveFontSet:))]
-        fn remove_font_set(&self, _sender: Option<&AnyObject>) {
-            let name = settings_store::current().active_font_set;
-            let confirmed = self.confirm(
-                &format!("Delete the font set “{name}”?"),
-                "This action cannot be undone.",
-                "Delete",
-            );
-            if confirmed {
-                settings_store::update(self.mtm(), |s| s.delete_font_set(&name));
+            let chosen = ui
+                .controls
+                .themes
+                .iter()
+                .position(|button| button.state() == NSControlStateValueOn);
+            if let Some(index) = chosen {
+                settings_store::update(self.mtm(), |s| s.theme = THEMES[index]);
             }
         }
 
-        #[unsafe(method(smvRenameFontSet:))]
-        fn rename_font_set(&self, _sender: Option<&AnyObject>) {
-            self.rename_active_font_set();
+        /// The values of the chosen theme change (STANDARD §9.1).
+        #[unsafe(method(smvColorChanged:))]
+        fn color_changed(&self, sender: &NSColorWell) {
+            let Some(rgb) = util::rgb(&sender.color()) else {
+                return;
+            };
+            let tag = sender.tag();
+            settings_store::update(self.mtm(), |s| {
+                s.edit_theme(|values| match tag {
+                    TAG_PAGE_TEXT => values.page_text = rgb,
+                    TAG_PAGE_BACKGROUND => values.page_background = rgb,
+                    TAG_WINDOW_TEXT => values.window_text = rgb,
+                    _ => values.window_background = rgb,
+                });
+            });
         }
 
         #[unsafe(method(smvFontFamilyChanged:))]
@@ -367,19 +385,20 @@ define_class!(
             });
             let tag = sender.tag();
             settings_store::update(self.mtm(), |s| {
-                s.edit_active_font_set(|set| match tag {
-                    TAG_LATIN => set.latin = family,
-                    TAG_KOREAN => set.korean = family,
-                    _ => set.monospace = family,
+                s.edit_theme(|values| match tag {
+                    TAG_LATIN => values.page_fonts.latin = family,
+                    TAG_KOREAN => values.page_fonts.korean = family,
+                    TAG_MONOSPACE => values.page_fonts.monospace = family,
+                    _ => values.window_font.family = family,
                 });
             });
         }
 
         #[unsafe(method(smvFontSizeChanged:))]
         fn font_size_changed(&self, sender: &NSControl) {
-            let size = sender.doubleValue();
+            let size = sender.doubleValue().round();
             settings_store::update(self.mtm(), |s| {
-                s.edit_active_font_set(|set| set.size = size.round());
+                s.edit_theme(|values| values.page_fonts.size = size);
             });
             self.refresh();
         }
@@ -388,32 +407,24 @@ define_class!(
         fn line_height_changed(&self, sender: &NSControl) {
             let line_height = (sender.doubleValue() * 20.0).round() / 20.0;
             settings_store::update(self.mtm(), |s| {
-                s.edit_active_font_set(|set| set.line_height = line_height);
+                s.edit_theme(|values| values.page_fonts.line_height = line_height);
             });
             self.refresh();
         }
 
-        #[unsafe(method(smvColorModeChanged:))]
-        fn color_mode_changed(&self, _sender: Option<&AnyObject>) {
-            let Some(ui) = self.ui() else {
-                return;
-            };
-            let custom = ui.controls.color_custom.state() == NSControlStateValueOn;
+        #[unsafe(method(smvWindowFontSizeChanged:))]
+        fn window_font_size_changed(&self, sender: &NSControl) {
+            let size = sender.doubleValue().round();
             settings_store::update(self.mtm(), |s| {
-                s.color_mode = if custom { ColorMode::Custom } else { ColorMode::Automatic };
+                s.edit_theme(|values| values.window_font.size = size);
             });
+            self.refresh();
         }
 
-        #[unsafe(method(smvColorChanged:))]
-        fn color_changed(&self, sender: &NSColorWell) {
-            let Some(rgb) = util::rgb(&sender.color()) else {
-                return;
-            };
-            let tag = sender.tag();
-            settings_store::update(self.mtm(), |s| match tag {
-                TAG_TEXT_COLOR => s.text_color = rgb,
-                _ => s.background_color = rgb,
-            });
+        /// Returns all values of Light or Dark to their defaults (STANDARD §8).
+        #[unsafe(method(smvResetTheme:))]
+        fn reset_theme(&self, _sender: Option<&AnyObject>) {
+            settings_store::update(self.mtm(), Settings::reset_theme);
         }
 
         #[unsafe(method(smvMarginModeChanged:))]
@@ -593,6 +604,9 @@ impl SettingsController {
 
         let this = Self::alloc(mtm).set_ivars(SettingsIvars::default());
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithWindow: &*window] };
+        if let Some(title) = TitleLabel::install(mtm, &window) {
+            let _ = this.ivars().title.set(title);
+        }
         window.setDelegate(Some(ProtocolObject::from_ref(&*this)));
         let (content, ui) = this.build(mtm);
         let autosave_name = ns("SMVSettings");
@@ -654,6 +668,14 @@ impl SettingsController {
             // Icons of different widths share one column so that the titles
             // line up.
             let title = NSTextField::labelWithString(&ns(info.title), mtm);
+            let values = theme::current_values();
+            title.setTextColor(Some(&color(values.window_text)));
+            title.setFont(Some(&theme::window_font(
+                mtm,
+                &values.window_font,
+                Some(SETTINGS_WINDOW_FONT_SIZE),
+                false,
+            )));
             title.setTranslatesAutoresizingMaskIntoConstraints(false);
             cell.addSubview(&title);
             unsafe { cell.setTextField(Some(&title)) };
@@ -798,38 +820,10 @@ impl SettingsController {
         let target = self.target();
         let lists = fonts::lists(mtm);
 
-        // Fonts (§7)
-        let font_set = NSPopUpButton::new(mtm);
-        unsafe {
-            font_set.setTarget(Some(target));
-            font_set.setAction(Some(sel!(smvSelectFontSet:)));
-        }
-        font_set
-            .widthAnchor()
-            .constraintEqualToConstant(140.0)
-            .setActive(true);
-        let add = symbol_button(
-            mtm,
-            "plus",
-            "Duplicate font set",
-            target,
-            sel!(smvAddFontSet:),
-        );
-        let remove = symbol_button(
-            mtm,
-            "minus",
-            "Delete font set",
-            target,
-            sel!(smvRemoveFontSet:),
-        );
-        let rename = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                &ns("Rename…"),
-                Some(target),
-                Some(sel!(smvRenameFontSet:)),
-                mtm,
-            )
-        };
+        // Theme (§7.2, §8)
+        let themes = THEME_NAMES.map(|name| radio(mtm, name, target, sel!(smvThemeChanged:)));
+        let page_text = color_well(mtm, TAG_PAGE_TEXT, target);
+        let page_background = color_well(mtm, TAG_PAGE_BACKGROUND, target);
         let latin = family_popup(mtm, &lists.all, TAG_LATIN, target);
         let korean = family_popup(mtm, &lists.korean, TAG_KOREAN, target);
         let monospace = family_popup(mtm, &lists.monospace, TAG_MONOSPACE, target);
@@ -855,22 +849,45 @@ impl SettingsController {
             sel!(smvLineHeightChanged:),
             target,
         );
-        let default_hint = note(
+        let window_text = color_well(mtm, TAG_WINDOW_TEXT, target);
+        let window_background = color_well(mtm, TAG_WINDOW_BACKGROUND, target);
+        let window_font = family_popup(mtm, &lists.all, TAG_WINDOW_FONT, target);
+        window_font
+            .widthAnchor()
+            .constraintEqualToConstant(200.0)
+            .setActive(true);
+        let (window_font_size_field, window_font_size_stepper) = number_input(
             mtm,
-            "The Default font set cannot be changed. Click + to make an editable copy.",
+            WINDOW_FONT_SIZE_MIN,
+            WINDOW_FONT_SIZE_MAX,
+            1.0,
+            sel!(smvWindowFontSizeChanged:),
+            target,
         );
-        let fonts = group(
+        let reset = unsafe {
+            NSButton::buttonWithTitle_target_action(
+                &ns("Reset"),
+                Some(target),
+                Some(sel!(smvResetTheme:)),
+                mtm,
+            )
+        };
+        let theme = group(
             mtm,
-            "Fonts",
-            "textformat",
+            "Theme",
+            "paintpalette",
             vec![
-                row(
-                    "Font set:",
-                    hstack(
-                        mtm,
-                        &[view(&font_set), view(&add), view(&remove), view(&rename)],
-                    ),
-                ),
+                RowSpec {
+                    options: &THEME_NAMES,
+                    ..row("Theme:", hstack(mtm, &themes.each_ref().map(view)))
+                },
+                RowSpec {
+                    options: &COLOR_NAMES,
+                    ..row(
+                        "Page colors:",
+                        color_pair(mtm, &page_text, &page_background),
+                    )
+                },
                 row("Latin font:", view(&latin)),
                 row("Korean font:", view(&korean)),
                 row("Monospace font:", view(&monospace)),
@@ -886,31 +903,29 @@ impl SettingsController {
                     hstack(mtm, &[view(&line_height_field), view(&line_height_stepper)]),
                 ),
                 RowSpec {
-                    attached: true,
-                    ..row("", view(&default_hint))
-                },
-            ],
-        );
-
-        // Colors (§8)
-        let color_automatic = radio(mtm, "Automatic", target, sel!(smvColorModeChanged:));
-        let color_custom = radio(mtm, "Custom", target, sel!(smvColorModeChanged:));
-        let text_color = color_well(mtm, TAG_TEXT_COLOR, target);
-        let background_color = color_well(mtm, TAG_BACKGROUND_COLOR, target);
-        let colors = group(
-            mtm,
-            "Colors",
-            "paintpalette",
-            vec![
-                RowSpec {
-                    options: &["Automatic", "Custom"],
+                    options: &COLOR_NAMES,
                     ..row(
-                        "Colors:",
-                        hstack(mtm, &[view(&color_automatic), view(&color_custom)]),
+                        "Window colors:",
+                        color_pair(mtm, &window_text, &window_background),
                     )
                 },
-                row("Text color:", view(&text_color)),
-                row("Background color:", view(&background_color)),
+                row(
+                    "Window font:",
+                    hstack(
+                        mtm,
+                        &[
+                            view(&window_font),
+                            view(&window_font_size_field),
+                            view(&window_font_size_stepper),
+                            label(mtm, "pt"),
+                        ],
+                    ),
+                ),
+                // Shown with the row above it (STANDARD §9.1).
+                RowSpec {
+                    attached: true,
+                    ..row("", view(&reset))
+                },
             ],
         );
 
@@ -1055,11 +1070,11 @@ impl SettingsController {
             ],
         );
 
-        let groups = vec![fonts, colors, margins, ai];
+        let groups = vec![theme, margins, ai];
         let controls = Controls {
-            font_set,
-            remove,
-            rename,
+            themes,
+            page_text,
+            page_background,
             latin,
             korean,
             monospace,
@@ -1067,10 +1082,11 @@ impl SettingsController {
             size_stepper,
             line_height_field,
             line_height_stepper,
-            color_automatic,
-            color_custom,
-            text_color,
-            background_color,
+            window_text,
+            window_background,
+            window_font,
+            window_font_size_field,
+            window_font_size_stepper,
             margin_automatic,
             margin_fixed,
             margin_slider,
@@ -1119,6 +1135,8 @@ impl SettingsController {
         let sidebar = NSTableView::new(mtm);
         sidebar.setStyle(NSTableViewStyle::SourceList);
         sidebar.setHeaderView(None);
+        // The sidebar view behind it shows the window background color.
+        sidebar.setBackgroundColor(&NSColor::clearColor());
         let column = NSTableColumn::initWithIdentifier(NSTableColumn::alloc(mtm), &ns("group"));
         sidebar.addTableColumn(&column);
         unsafe {
@@ -1137,10 +1155,7 @@ impl SettingsController {
         edge.setBoxType(NSBoxType::Separator);
         edge.setHidden(true);
 
-        let sidebar_view = NSVisualEffectView::new(mtm);
-        sidebar_view.setMaterial(NSVisualEffectMaterial::Sidebar);
-        sidebar_view.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-        let sidebar_view: Retained<NSView> = Retained::into_super(sidebar_view);
+        let sidebar_view = theme::color_box(mtm);
         for subview in [&*search as &NSView, &magnifier, &sidebar_scroll, &edge] {
             subview.setTranslatesAutoresizingMaskIntoConstraints(false);
             sidebar_view.addSubview(subview);
@@ -1302,56 +1317,7 @@ impl SettingsController {
         };
         let controls = &ui.controls;
         let settings: Settings = settings_store::current();
-        let set = settings.active_font_set();
-        let editable = !settings.is_default_font_set_active();
-
-        controls.font_set.removeAllItems();
-        for name in settings.font_set_names() {
-            controls.font_set.addItemWithTitle(&ns(&name));
-        }
-        controls
-            .font_set
-            .selectItemWithTitle(&ns(&settings.active_font_set));
-        controls.remove.setEnabled(editable);
-        controls.rename.setEnabled(editable);
-
-        for (popup, family) in [
-            (&controls.latin, &set.latin),
-            (&controls.korean, &set.korean),
-            (&controls.monospace, &set.monospace),
-        ] {
-            select_family(popup, family.as_deref());
-            popup.setEnabled(editable);
-        }
-
-        set_text(&controls.size_field, &format!("{}", set.size));
-        controls.size_stepper.setDoubleValue(set.size);
-        set_text(
-            &controls.line_height_field,
-            &format!("{:.2}", set.line_height),
-        );
-        controls.line_height_stepper.setDoubleValue(set.line_height);
-        for control in [
-            &*controls.size_field as &NSControl,
-            &controls.size_stepper,
-            &controls.line_height_field,
-            &controls.line_height_stepper,
-        ] {
-            control.setEnabled(editable);
-        }
-        if let Some(hint) = ui.groups[0].rows.last() {
-            hint.hidden_by_settings.set(editable);
-        }
-
-        let custom = settings.color_mode == ColorMode::Custom;
-        set_radio(&controls.color_automatic, !custom);
-        set_radio(&controls.color_custom, custom);
-        controls.text_color.setColor(&color(settings.text_color));
-        controls
-            .background_color
-            .setColor(&color(settings.background_color));
-        controls.text_color.setEnabled(custom);
-        controls.background_color.setEnabled(custom);
+        self.refresh_theme(&settings);
 
         let fixed = settings.margin_mode == MarginMode::Fixed;
         set_radio(&controls.margin_automatic, !fixed);
@@ -1364,6 +1330,87 @@ impl SettingsController {
 
         self.refresh_ai(&settings);
         self.apply_search();
+        self.apply_theme();
+    }
+
+    /// Shows the chosen theme and its values. System has no values of its
+    /// own: only its radio button row is shown, and Reset only for the themes
+    /// with default values (STANDARD §9.1).
+    fn refresh_theme(&self, settings: &Settings) {
+        let Some(ui) = self.ui() else {
+            return;
+        };
+        let controls = &ui.controls;
+        for (button, theme) in controls.themes.iter().zip(THEMES) {
+            set_radio(button, settings.theme == theme);
+        }
+        let rows = &ui.groups[THEME_GROUP].rows;
+        let reset = rows.len() - 1;
+        for (index, row) in rows.iter().enumerate().skip(1) {
+            let hidden = if index == reset {
+                settings.theme.defaults().is_none()
+            } else {
+                settings.theme == Theme::System
+            };
+            row.hidden_by_settings.set(hidden);
+        }
+        let Some(values) = settings.values(settings.theme) else {
+            return;
+        };
+        for (well, rgb) in [
+            (&controls.page_text, values.page_text),
+            (&controls.page_background, values.page_background),
+            (&controls.window_text, values.window_text),
+            (&controls.window_background, values.window_background),
+        ] {
+            well.setColor(&color(rgb));
+        }
+        let fonts = &values.page_fonts;
+        for (popup, family) in [
+            (&controls.latin, &fonts.latin),
+            (&controls.korean, &fonts.korean),
+            (&controls.monospace, &fonts.monospace),
+            (&controls.window_font, &values.window_font.family),
+        ] {
+            select_family(popup, family.as_deref());
+        }
+        set_text(&controls.size_field, &format!("{}", fonts.size));
+        controls.size_stepper.setDoubleValue(fonts.size);
+        set_text(
+            &controls.line_height_field,
+            &format!("{:.2}", fonts.line_height),
+        );
+        controls
+            .line_height_stepper
+            .setDoubleValue(fonts.line_height);
+        let size = values.window_font.size;
+        set_text(&controls.window_font_size_field, &format!("{size}"));
+        controls.window_font_size_stepper.setDoubleValue(size);
+    }
+
+    /// Draws the window with the window colors and the window font of the
+    /// theme, at 13 pt whatever its size (STANDARD §8).
+    fn apply_theme(&self) {
+        let (Some(ui), Some(window)) = (self.ui(), self.window()) else {
+            return;
+        };
+        let mtm = self.mtm();
+        let values = theme::current_values();
+        let size = Some(SETTINGS_WINDOW_FONT_SIZE);
+        let background = color(values.window_background);
+        window.setBackgroundColor(Some(&background));
+        ui.sidebar_view.setFillColor(&background);
+        if let Some(title) = self.ivars().title.get() {
+            title.apply(mtm, &values, size);
+        }
+        if let Some(content) = window.contentView() {
+            let font = theme::window_font(mtm, &values.window_font, size, false);
+            theme::style_labels(&content, &color(values.window_text), &font);
+        }
+        let bold = theme::window_font(mtm, &values.window_font, size, true);
+        for group in &ui.groups {
+            group.heading.setFont(Some(&bold));
+        }
     }
 
     fn refresh_ai(&self, settings: &Settings) {
@@ -1488,6 +1535,7 @@ impl SettingsController {
                         label: row.label,
                         options: row.options,
                         attached: row.attached,
+                        hidden: row.hidden_by_settings.get(),
                     })
                     .collect()
             })
@@ -1506,7 +1554,7 @@ impl SettingsController {
         for (index, (group, visible)) in ui.groups.iter().zip(&visible).enumerate() {
             let mut any = false;
             for (row, &visible) in group.rows.iter().zip(visible) {
-                row.row.setHidden(!visible || row.hidden_by_settings.get());
+                row.row.setHidden(!visible);
                 any |= visible;
             }
             group.view.setHidden(!any);
@@ -1584,40 +1632,6 @@ impl SettingsController {
         }
     }
 
-    fn rename_active_font_set(&self) {
-        let mtm = self.mtm();
-        let current = settings_store::current().active_font_set;
-        let alert = NSAlert::new(mtm);
-        alert.setMessageText(&ns("Rename Font Set"));
-        alert.setInformativeText(&ns(&format!("Enter a new name for “{current}”.")));
-        alert.addButtonWithTitle(&ns("Rename"));
-        alert.addButtonWithTitle(&ns("Cancel"));
-        let field = NSTextField::textFieldWithString(&ns(&current), mtm);
-        field.setFrame(NSRect::new(
-            NSPoint::new(0.0, 0.0),
-            NSSize::new(240.0, 24.0),
-        ));
-        alert.setAccessoryView(Some(&field));
-        alert.window().setInitialFirstResponder(Some(&field));
-        if alert.runModal() != NSAlertFirstButtonReturn {
-            return;
-        }
-        let new_name = field.stringValue().to_string();
-        let result = settings_store::current().validate_name(&new_name, Some(&current));
-        match result {
-            Ok(()) => settings_store::update(mtm, |s| {
-                let _ = s.rename_font_set(&current, &new_name);
-            }),
-            Err(error) => {
-                let alert = NSAlert::new(mtm);
-                alert.setAlertStyle(NSAlertStyle::Warning);
-                alert.setMessageText(&ns("The font set could not be renamed."));
-                alert.setInformativeText(&ns(&error.to_string()));
-                alert.runModal();
-            }
-        }
-    }
-
     fn confirm(&self, message: &str, information: &str, action: &str) -> bool {
         let alert = NSAlert::new(self.mtm());
         alert.setMessageText(&ns(message));
@@ -1685,8 +1699,30 @@ fn group(
         title,
         symbol,
         view: Retained::into_super(stack),
+        heading,
         rows,
     }
+}
+
+/// Two color wells named Text and Background (STANDARD §9.1).
+fn color_pair(
+    mtm: MainThreadMarker,
+    text: &NSColorWell,
+    background: &NSColorWell,
+) -> Retained<NSView> {
+    let text_name = NSTextField::labelWithString(&ns(COLOR_NAMES[0]), mtm);
+    let views = [
+        view(text),
+        view(&text_name),
+        view(background),
+        label(mtm, COLOR_NAMES[1]),
+    ];
+    let stack = NSStackView::stackViewWithViews(&NSArray::from_retained_slice(&views), mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    stack.setSpacing(8.0);
+    // Each name stays next to its own well.
+    stack.setCustomSpacing_afterView(20.0, &text_name);
+    view(&stack)
 }
 
 fn view<T: AsRef<NSView>>(control: &T) -> Retained<NSView> {

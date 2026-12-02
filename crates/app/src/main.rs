@@ -16,6 +16,7 @@ mod menu;
 mod scheme;
 mod settings_store;
 mod settings_window;
+mod theme;
 mod util;
 mod viewer;
 mod watcher;

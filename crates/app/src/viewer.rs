@@ -8,11 +8,11 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, Bool, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSBeep, NSColor, NSControl, NSControlStateValueOff,
+    NSApplication, NSBackingStoreType, NSBeep, NSBox, NSControl, NSControlStateValueOff,
     NSControlStateValueOn, NSControlTextEditingDelegate, NSDocument, NSDocumentController,
     NSEventModifierFlags, NSMenuItem, NSMenuItemValidation, NSPrintInfo, NSPrintOperation,
     NSPrintingPaginationMode, NSResponder, NSSearchFieldDelegate, NSTextFieldDelegate, NSTextView,
-    NSView, NSWindow, NSWindowController, NSWindowStyleMask, NSWorkspace,
+    NSWindow, NSWindowController, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
     NSCopying, NSDictionary, NSError, NSNotification, NSNumber, NSObject, NSPoint, NSRange, NSRect,
@@ -26,13 +26,14 @@ use objc2_web_kit::{
 use smv_core::ai::Block;
 use smv_core::page::{CONTENT_WORLD, VIEWER_JS};
 use smv_core::search::{self, Mode};
-use smv_core::settings::{ColorMode, MarginMode};
+use smv_core::settings::MarginMode;
 
 use crate::ai_search::{self, BatchResult, Progress};
 use crate::document::Document;
 use crate::find_bar::FindBar;
 use crate::scheme::SchemeHandler;
 use crate::settings_store;
+use crate::theme::{self, TitleLabel};
 use crate::util::{self, ns};
 
 const FRAME_AUTOSAVE_NAME: &str = "SMVDocumentWindow";
@@ -50,6 +51,11 @@ pub struct ViewerIvars {
     web_view: OnceCell<Retained<WKWebView>>,
     world: OnceCell<Retained<WKContentWorld>>,
     find_bar: OnceCell<FindBar>,
+    /// Holds the find bar and the web view; filled with the page background
+    /// so that nothing else shows before the page is drawn.
+    content: OnceCell<Retained<NSBox>>,
+    /// The window title drawn by the app (STANDARD §8).
+    title: OnceCell<TitleLabel>,
     /// Whether the page finished loading and the page script is available.
     loaded: Cell<bool>,
     content_version: Cell<u64>,
@@ -153,6 +159,16 @@ define_class!(
     }
 
     impl ViewerController {
+        /// The app draws the title itself (STANDARD §8); it follows the
+        /// title that AppKit gives the window.
+        #[unsafe(method(synchronizeWindowTitleWithDocumentName))]
+        fn synchronize_window_title(&self) {
+            let _: () = unsafe { msg_send![super(self), synchronizeWindowTitleWithDocumentName] };
+            if let (Some(title), Some(window)) = (self.ivars().title.get(), self.window()) {
+                title.set_title(&window.title());
+            }
+        }
+
         #[unsafe(method(smvReload:))]
         fn reload_action(&self, _sender: Option<&AnyObject>) {
             if let Some(document) = self.document() {
@@ -272,6 +288,8 @@ impl ViewerController {
             web_view: OnceCell::new(),
             world: OnceCell::new(),
             find_bar: OnceCell::new(),
+            content: OnceCell::new(),
+            title: OnceCell::new(),
             loaded: Cell::new(false),
             content_version: Cell::new(0),
             page_content_version: Cell::new(0),
@@ -289,8 +307,11 @@ impl ViewerController {
         // Windows are positioned by position_window().
         this.setShouldCascadeWindows(false);
         this.build_content(mtm, &window);
+        if let Some(title) = TitleLabel::install(mtm, &window) {
+            let _ = this.ivars().title.set(title);
+        }
         position_window(&window);
-        this.apply_native_colors();
+        this.apply_theme();
         this.load_page();
         this
     }
@@ -323,12 +344,13 @@ impl ViewerController {
 
     fn build_content(&self, mtm: MainThreadMarker, window: &NSWindow) {
         let web_view = self.make_web_view(mtm);
-        let content = NSView::new(mtm);
+        let content = theme::color_box(mtm);
         let find_bar = FindBar::builder(mtm, self).install(&content, &web_view);
         window.setContentView(Some(&content));
         window.setInitialFirstResponder(Some(&web_view));
         let _ = self.ivars().web_view.set(web_view);
         let _ = self.ivars().find_bar.set(find_bar);
+        let _ = self.ivars().content.set(content);
     }
 
     fn make_web_view(&self, mtm: MainThreadMarker) -> Retained<WKWebView> {
@@ -472,7 +494,7 @@ impl ViewerController {
     /// Applies the current settings to this window (STANDARD §9.1).
     pub fn apply_settings(&self) {
         unsafe { self.web_view().setPageZoom(settings_store::current().zoom) };
-        self.apply_native_colors();
+        self.apply_theme();
         let ivars = self.ivars();
         ivars.style_version.set(ivars.style_version.get() + 1);
         if ivars.loaded.get() {
@@ -487,19 +509,25 @@ impl ViewerController {
         self.call_js("smv.setStyle(css);", &[("css", &ns(&css))], None);
     }
 
-    fn apply_native_colors(&self) {
-        let settings = settings_store::current();
-        let background = match settings.color_mode {
-            ColorMode::Automatic => NSColor::textBackgroundColor(),
-            ColorMode::Custom => util::color(settings.background_color),
-        };
+    /// Colors the title bar and the find bar with the window colors and the
+    /// window font, and the area behind the page with the page background
+    /// (STANDARD §8).
+    fn apply_theme(&self) {
+        let mtm = self.mtm();
+        let values = theme::current_values();
         if let Some(window) = self.window() {
-            window.setBackgroundColor(Some(&background));
+            // Shown by the transparent title bar.
+            window.setBackgroundColor(Some(&util::color(values.window_background)));
         }
-        unsafe {
-            self.web_view()
-                .setUnderPageBackgroundColor(Some(&background))
-        };
+        if let Some(title) = self.ivars().title.get() {
+            title.apply(mtm, &values, None);
+        }
+        let page = util::color(values.page_background);
+        if let Some(content) = self.ivars().content.get() {
+            content.setFillColor(&page);
+        }
+        unsafe { self.web_view().setUnderPageBackgroundColor(Some(&page)) };
+        self.find_bar().apply_theme(mtm, &values);
     }
 
     fn reload_page_keeping_scroll(&self) {

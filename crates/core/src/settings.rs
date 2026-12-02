@@ -1,19 +1,11 @@
 //! User settings and their rules (STANDARD §4.5, §5, §6.6, §7, §8 and §9).
 
-use std::fmt;
-
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::style::automatic_margin;
 
-/// Name of the built-in font set. It cannot be edited, renamed or deleted.
-pub const DEFAULT_FONT_SET: &str = "Default";
-
-/// Korean font of the built-in font set.
+/// Korean font of the default page fonts (STANDARD §8).
 pub const DEFAULT_KOREAN_FONT: &str = "Apple SD Gothic Neo";
-
-/// Base name for new custom font sets ("Custom", "Custom 2", ...).
-const NEW_FONT_SET_NAME: &str = "Custom";
 
 pub const FONT_SIZE_MIN: f64 = 8.0;
 pub const FONT_SIZE_MAX: f64 = 48.0;
@@ -22,6 +14,13 @@ pub const FONT_SIZE_DEFAULT: f64 = 16.0;
 pub const LINE_HEIGHT_MIN: f64 = 1.0;
 pub const LINE_HEIGHT_MAX: f64 = 2.5;
 pub const LINE_HEIGHT_DEFAULT: f64 = 1.6;
+
+/// Range and default of the size of the window font, in points (STANDARD §8).
+pub const WINDOW_FONT_SIZE_MIN: f64 = 10.0;
+pub const WINDOW_FONT_SIZE_MAX: f64 = 16.0;
+pub const WINDOW_FONT_SIZE_DEFAULT: f64 = 13.0;
+/// Size at which the Settings window uses the window font (STANDARD §8).
+pub const SETTINGS_WINDOW_FONT_SIZE: f64 = 13.0;
 
 pub const FIXED_MARGIN_MIN: f64 = 0.0;
 pub const FIXED_MARGIN_MAX: f64 = 480.0;
@@ -55,15 +54,11 @@ pub const MAX_TOKENS_STEPS: [u32; 8] = [
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
-    /// Custom font sets. The built-in Default set is not stored.
-    pub font_sets: Vec<FontSet>,
-    /// Name of the active font set.
-    pub active_font_set: String,
-    pub color_mode: ColorMode,
-    /// Text color used in [`ColorMode::Custom`].
-    pub text_color: Rgb,
-    /// Background color used in [`ColorMode::Custom`].
-    pub background_color: Rgb,
+    /// The chosen theme (STANDARD §8).
+    pub theme: Theme,
+    pub light: ThemeValues,
+    pub dark: ThemeValues,
+    pub custom: ThemeValues,
     pub margin_mode: MarginMode,
     /// Margin in CSS pixels used in [`MarginMode::Fixed`].
     pub fixed_margin: f64,
@@ -78,11 +73,10 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            font_sets: Vec::new(),
-            active_font_set: DEFAULT_FONT_SET.to_owned(),
-            color_mode: ColorMode::Automatic,
-            text_color: Rgb::new(0x1f, 0x23, 0x28),
-            background_color: Rgb::new(0xff, 0xff, 0xff),
+            theme: Theme::System,
+            light: ThemeValues::light(),
+            dark: ThemeValues::dark(),
+            custom: ThemeValues::light(),
             margin_mode: MarginMode::Automatic,
             fixed_margin: FIXED_MARGIN_DEFAULT,
             zoom: 1.0,
@@ -90,6 +84,165 @@ impl Default for Settings {
             external_llm: ExternalLlm::default(),
         }
     }
+}
+
+/// The themes (STANDARD §8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Theme {
+    Light,
+    Dark,
+    /// Has no values of its own: uses those of Light or Dark, following the
+    /// appearance of macOS.
+    #[default]
+    System,
+    Custom,
+}
+
+impl Theme {
+    /// The default values of the theme. Only Light and Dark have them.
+    pub fn defaults(self) -> Option<ThemeValues> {
+        match self {
+            Self::Light => Some(ThemeValues::light()),
+            Self::Dark => Some(ThemeValues::dark()),
+            Self::System | Self::Custom => None,
+        }
+    }
+}
+
+/// The values of Light, Dark or Custom (STANDARD §8).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ThemeValues {
+    pub page_text: Rgb,
+    pub page_background: Rgb,
+    pub page_fonts: PageFonts,
+    pub window_text: Rgb,
+    pub window_background: Rgb,
+    pub window_font: WindowFont,
+}
+
+impl Default for ThemeValues {
+    fn default() -> Self {
+        Self::light()
+    }
+}
+
+impl ThemeValues {
+    /// The default values of Light (STANDARD §8).
+    pub fn light() -> Self {
+        Self {
+            page_text: Rgb::new(0x1f, 0x23, 0x28),
+            page_background: Rgb::new(0xff, 0xff, 0xff),
+            page_fonts: PageFonts::default(),
+            window_text: Rgb::new(0x1f, 0x23, 0x28),
+            window_background: Rgb::new(0xec, 0xec, 0xec),
+            window_font: WindowFont::default(),
+        }
+    }
+
+    /// The default values of Dark (STANDARD §8).
+    pub fn dark() -> Self {
+        Self {
+            page_text: Rgb::new(0xe6, 0xe6, 0xe6),
+            page_background: Rgb::new(0x1e, 0x1e, 0x1e),
+            page_fonts: PageFonts::default(),
+            window_text: Rgb::new(0xe6, 0xe6, 0xe6),
+            window_background: Rgb::new(0x32, 0x32, 0x32),
+            window_font: WindowFont::default(),
+        }
+    }
+
+    fn normalized(mut self) -> Self {
+        self.page_fonts = self.page_fonts.normalized();
+        self.window_font = self.window_font.normalized();
+        self
+    }
+}
+
+/// The fonts of the page (STANDARD §7.2).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PageFonts {
+    /// Font family for Latin script and everything not covered by `korean`.
+    /// `None` selects the system font.
+    pub latin: Option<String>,
+    /// Font family for Hangul. `None` selects the system font.
+    pub korean: Option<String>,
+    /// Font family for code. `None` selects the system monospaced font.
+    pub monospace: Option<String>,
+    /// Base font size in CSS pixels.
+    pub size: f64,
+    /// Line height as a multiple of the font size.
+    pub line_height: f64,
+}
+
+impl Default for PageFonts {
+    /// The default page fonts of Light and Dark (STANDARD §8).
+    fn default() -> Self {
+        Self {
+            latin: None,
+            korean: Some(DEFAULT_KOREAN_FONT.to_owned()),
+            monospace: None,
+            size: FONT_SIZE_DEFAULT,
+            line_height: LINE_HEIGHT_DEFAULT,
+        }
+    }
+}
+
+impl PageFonts {
+    fn normalized(mut self) -> Self {
+        for family in [&mut self.latin, &mut self.korean, &mut self.monospace] {
+            normalize_family(family);
+        }
+        self.size = clamp_or(self.size, FONT_SIZE_MIN, FONT_SIZE_MAX, FONT_SIZE_DEFAULT);
+        self.line_height = clamp_or(
+            self.line_height,
+            LINE_HEIGHT_MIN,
+            LINE_HEIGHT_MAX,
+            LINE_HEIGHT_DEFAULT,
+        );
+        self
+    }
+}
+
+/// The font of the parts of the windows that the app draws (STANDARD §8).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WindowFont {
+    /// Font family. `None` selects the system font.
+    pub family: Option<String>,
+    /// Size in points, in steps of 1 pt.
+    pub size: f64,
+}
+
+impl Default for WindowFont {
+    fn default() -> Self {
+        Self {
+            family: None,
+            size: WINDOW_FONT_SIZE_DEFAULT,
+        }
+    }
+}
+
+impl WindowFont {
+    fn normalized(mut self) -> Self {
+        normalize_family(&mut self.family);
+        self.size = clamp_or(
+            self.size.round(),
+            WINDOW_FONT_SIZE_MIN,
+            WINDOW_FONT_SIZE_MAX,
+            WINDOW_FONT_SIZE_DEFAULT,
+        );
+        self
+    }
+}
+
+fn normalize_family(family: &mut Option<String>) {
+    *family = family
+        .take()
+        .map(|f| f.trim().to_owned())
+        .filter(|f| !f.is_empty());
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,67 +288,6 @@ pub struct ModelOption {
     pub value: String,
 }
 
-/// A named combination of fonts and text metrics.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct FontSet {
-    pub name: String,
-    /// Font family for Latin script and everything not covered by `korean`.
-    /// `None` selects the system font.
-    pub latin: Option<String>,
-    /// Font family for Hangul. `None` selects the system font.
-    pub korean: Option<String>,
-    /// Font family for code. `None` selects the system monospaced font.
-    pub monospace: Option<String>,
-    /// Base font size in CSS pixels.
-    pub size: f64,
-    /// Line height as a multiple of the font size.
-    pub line_height: f64,
-}
-
-impl Default for FontSet {
-    fn default() -> Self {
-        Self {
-            name: DEFAULT_FONT_SET.to_owned(),
-            latin: None,
-            korean: None,
-            monospace: None,
-            size: FONT_SIZE_DEFAULT,
-            line_height: LINE_HEIGHT_DEFAULT,
-        }
-    }
-}
-
-impl FontSet {
-    fn normalized(mut self) -> Self {
-        self.name = self.name.trim().to_owned();
-        for family in [&mut self.latin, &mut self.korean, &mut self.monospace] {
-            *family = family
-                .take()
-                .map(|f| f.trim().to_owned())
-                .filter(|f| !f.is_empty());
-        }
-        self.size = clamp_or(self.size, FONT_SIZE_MIN, FONT_SIZE_MAX, FONT_SIZE_DEFAULT);
-        self.line_height = clamp_or(
-            self.line_height,
-            LINE_HEIGHT_MIN,
-            LINE_HEIGHT_MAX,
-            LINE_HEIGHT_DEFAULT,
-        );
-        self
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ColorMode {
-    /// Built-in light and dark palettes that follow the system appearance.
-    #[default]
-    Automatic,
-    /// The user's text and background colors.
-    Custom,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MarginMode {
@@ -206,52 +298,117 @@ pub enum MarginMode {
     Fixed,
 }
 
-/// Reasons a font set name is rejected.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NameError {
-    Empty,
-    Reserved,
-    Duplicate,
+/// Settings saved before the themes existed: a color mode (`automatic` or
+/// `custom`), the custom colors and named font sets.
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct LegacySettings {
+    color_mode: Option<String>,
+    text_color: Option<Rgb>,
+    background_color: Option<Rgb>,
+    font_sets: Vec<LegacyFontSet>,
+    active_font_set: Option<String>,
 }
 
-impl fmt::Display for NameError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Empty => "The name cannot be empty.",
-            Self::Reserved => "The name “Default” is reserved for the built-in font set.",
-            Self::Duplicate => "A font set with this name already exists.",
-        })
+#[derive(Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct LegacyFontSet {
+    name: String,
+    latin: Option<String>,
+    korean: Option<String>,
+    monospace: Option<String>,
+    size: f64,
+    line_height: f64,
+}
+
+impl Default for LegacyFontSet {
+    fn default() -> Self {
+        let fonts = PageFonts::default();
+        Self {
+            name: String::new(),
+            latin: fonts.latin,
+            korean: fonts.korean,
+            monospace: fonts.monospace,
+            size: fonts.size,
+            line_height: fonts.line_height,
+        }
+    }
+}
+
+impl LegacySettings {
+    /// Moves the old settings into the themes. `automatic` becomes System,
+    /// the custom colors become the page colors of Custom, whose window
+    /// colors are those of Dark on a dark page and of Light otherwise. The
+    /// fonts of the font set in use become the page fonts of every theme; the
+    /// built-in Default set had the default page fonts.
+    fn apply(self, settings: &mut Settings) {
+        if self.color_mode.as_deref() == Some("custom") {
+            settings.theme = Theme::Custom;
+        }
+        let custom = &mut settings.custom;
+        if let Some(text) = self.text_color {
+            custom.page_text = text;
+        }
+        if let Some(background) = self.background_color {
+            custom.page_background = background;
+        }
+        let window = if custom.page_background.is_dark() {
+            ThemeValues::dark()
+        } else {
+            ThemeValues::light()
+        };
+        custom.window_text = window.window_text;
+        custom.window_background = window.window_background;
+
+        let active = self.active_font_set.unwrap_or_default();
+        let active = active.trim();
+        if let Some(set) = self
+            .font_sets
+            .into_iter()
+            .find(|set| set.name.trim() == active)
+        {
+            let fonts = PageFonts {
+                latin: set.latin,
+                korean: set.korean,
+                monospace: set.monospace,
+                size: set.size,
+                line_height: set.line_height,
+            };
+            for values in [
+                &mut settings.light,
+                &mut settings.dark,
+                &mut settings.custom,
+            ] {
+                values.page_fonts = fonts.clone();
+            }
+        }
     }
 }
 
 impl Settings {
-    /// Parses persisted settings. Invalid input yields the defaults.
+    /// Parses persisted settings. Invalid input yields the defaults. Settings
+    /// saved before the themes existed are moved into them.
     pub fn from_json(json: &str) -> Self {
-        serde_json::from_str::<Settings>(json)
-            .unwrap_or_default()
-            .normalized()
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
+            return Self::default();
+        };
+        let mut settings = serde_json::from_value::<Settings>(value.clone()).unwrap_or_default();
+        if value.get("theme").is_none()
+            && let Ok(legacy) = serde_json::from_value::<LegacySettings>(value)
+        {
+            legacy.apply(&mut settings);
+        }
+        settings.normalized()
     }
 
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("settings are always serializable")
     }
 
-    /// Clamps values into their valid ranges and repairs font set names.
+    /// Clamps values into their valid ranges.
     pub fn normalized(mut self) -> Self {
-        let mut font_sets: Vec<FontSet> = Vec::new();
-        for set in self.font_sets.drain(..).map(FontSet::normalized) {
-            let rejected = set.name.is_empty()
-                || set.name.eq_ignore_ascii_case(DEFAULT_FONT_SET)
-                || font_sets
-                    .iter()
-                    .any(|s| s.name.eq_ignore_ascii_case(&set.name));
-            if !rejected {
-                font_sets.push(set);
-            }
-        }
-        self.font_sets = font_sets;
-        if self.font_set(&self.active_font_set).is_none() {
-            self.active_font_set = DEFAULT_FONT_SET.to_owned();
+        for values in [&mut self.light, &mut self.dark, &mut self.custom] {
+            *values = std::mem::take(values).normalized();
         }
         self.fixed_margin = clamp_or(
             self.fixed_margin,
@@ -273,120 +430,57 @@ impl Settings {
         self
     }
 
-    /// The built-in Default font set (STANDARD §7.2).
-    pub fn default_font_set() -> FontSet {
-        FontSet {
-            korean: Some(DEFAULT_KOREAN_FONT.to_owned()),
-            ..FontSet::default()
+    /// The values of `theme`; `None` for System, which has none of its own.
+    pub fn values(&self, theme: Theme) -> Option<&ThemeValues> {
+        match theme {
+            Theme::Light => Some(&self.light),
+            Theme::Dark => Some(&self.dark),
+            Theme::Custom => Some(&self.custom),
+            Theme::System => None,
         }
     }
 
-    /// Looks up a font set, including the built-in Default set.
-    pub fn font_set(&self, name: &str) -> Option<FontSet> {
-        if name == DEFAULT_FONT_SET {
-            return Some(Self::default_font_set());
-        }
-        self.font_sets.iter().find(|s| s.name == name).cloned()
-    }
-
-    /// Names of all font sets, starting with the built-in Default set.
-    pub fn font_set_names(&self) -> Vec<String> {
-        std::iter::once(DEFAULT_FONT_SET.to_owned())
-            .chain(self.font_sets.iter().map(|s| s.name.clone()))
-            .collect()
-    }
-
-    pub fn active_font_set(&self) -> FontSet {
-        self.font_set(&self.active_font_set)
-            .unwrap_or_else(Self::default_font_set)
-    }
-
-    pub fn is_default_font_set_active(&self) -> bool {
-        self.active_font_set == DEFAULT_FONT_SET
-    }
-
-    /// Selects a font set by name. Unknown names select the Default set.
-    pub fn select_font_set(&mut self, name: &str) {
-        self.active_font_set = match self.font_set(name) {
-            Some(set) => set.name,
-            None => DEFAULT_FONT_SET.to_owned(),
-        };
-    }
-
-    /// Adds a copy of the active font set under a new unique name, makes it
-    /// active and returns its name.
-    pub fn duplicate_active_font_set(&mut self) -> String {
-        let name = (1..)
-            .map(|n| match n {
-                1 => NEW_FONT_SET_NAME.to_owned(),
-                n => format!("{NEW_FONT_SET_NAME} {n}"),
-            })
-            .find(|candidate| self.validate_name(candidate, None).is_ok())
-            .expect("an unused name always exists");
-        let set = FontSet {
-            name: name.clone(),
-            ..self.active_font_set()
-        };
-        self.font_sets.push(set);
-        self.active_font_set = name.clone();
-        name
-    }
-
-    /// Checks whether `name` may be used for a font set, ignoring the set
-    /// currently called `current` (used when renaming).
-    pub fn validate_name(&self, name: &str, current: Option<&str>) -> Result<(), NameError> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err(NameError::Empty);
-        }
-        if name.eq_ignore_ascii_case(DEFAULT_FONT_SET) {
-            return Err(NameError::Reserved);
-        }
-        let duplicate = self
-            .font_sets
-            .iter()
-            .any(|s| s.name.eq_ignore_ascii_case(name) && Some(s.name.as_str()) != current);
-        if duplicate {
-            return Err(NameError::Duplicate);
-        }
-        Ok(())
-    }
-
-    /// Renames a custom font set.
-    pub fn rename_font_set(&mut self, current: &str, new_name: &str) -> Result<(), NameError> {
-        if current == DEFAULT_FONT_SET {
-            return Err(NameError::Reserved);
-        }
-        self.validate_name(new_name, Some(current))?;
-        let new_name = new_name.trim().to_owned();
-        if let Some(set) = self.font_sets.iter_mut().find(|s| s.name == current) {
-            set.name = new_name.clone();
-            if self.active_font_set == current {
-                self.active_font_set = new_name;
-            }
-        }
-        Ok(())
-    }
-
-    /// Deletes a custom font set. Deleting the active set activates Default.
-    pub fn delete_font_set(&mut self, name: &str) {
-        self.font_sets.retain(|s| s.name != name);
-        if self.active_font_set == name {
-            self.active_font_set = DEFAULT_FONT_SET.to_owned();
+    fn values_mut(&mut self, theme: Theme) -> Option<&mut ThemeValues> {
+        match theme {
+            Theme::Light => Some(&mut self.light),
+            Theme::Dark => Some(&mut self.dark),
+            Theme::Custom => Some(&mut self.custom),
+            Theme::System => None,
         }
     }
 
-    /// Edits the active font set. Returns `false` (and changes nothing) when
-    /// the built-in Default set is active.
-    pub fn edit_active_font_set(&mut self, edit: impl FnOnce(&mut FontSet)) -> bool {
-        let active = self.active_font_set.clone();
-        let Some(set) = self.font_sets.iter_mut().find(|s| s.name == active) else {
-            return false;
-        };
-        edit(set);
-        set.name = active;
-        *set = set.clone().normalized();
-        true
+    /// The theme whose values are used: System uses Light or Dark, following
+    /// the appearance of macOS (STANDARD §8).
+    pub fn effective_theme(&self, system_is_dark: bool) -> Theme {
+        match self.theme {
+            Theme::System if system_is_dark => Theme::Dark,
+            Theme::System => Theme::Light,
+            theme => theme,
+        }
+    }
+
+    /// The values that are used.
+    pub fn effective_values(&self, system_is_dark: bool) -> &ThemeValues {
+        let theme = self.effective_theme(system_is_dark);
+        self.values(theme)
+            .expect("only System has no values of its own")
+    }
+
+    /// Changes the values of the chosen theme. System has none to change.
+    pub fn edit_theme(&mut self, edit: impl FnOnce(&mut ThemeValues)) {
+        let theme = self.theme;
+        if let Some(values) = self.values_mut(theme) {
+            edit(values);
+        }
+    }
+
+    /// Returns all values of the chosen theme to its default values. Only
+    /// Light and Dark have them (STANDARD §8).
+    pub fn reset_theme(&mut self) {
+        let theme = self.theme;
+        if let (Some(defaults), Some(values)) = (theme.defaults(), self.values_mut(theme)) {
+            *values = defaults;
+        }
     }
 
     /// Margin in CSS pixels for a viewport of the given width.
@@ -475,7 +569,7 @@ impl Rgb {
         0.2126 * linear(self.r) + 0.7152 * linear(self.g) + 0.0722 * linear(self.b)
     }
 
-    /// Whether the color counts as a dark background (STANDARD §8).
+    /// Whether the color counts as dark (STANDARD §8).
     pub fn is_dark(self) -> bool {
         self.relative_luminance() < 0.18
     }
@@ -506,96 +600,221 @@ mod tests {
     }
 
     #[test]
+    fn default_themes_match_the_standard() {
+        let settings = Settings::default();
+        assert_eq!(settings.theme, Theme::System);
+        let hex = |values: &ThemeValues| {
+            [
+                values.page_text,
+                values.page_background,
+                values.window_text,
+                values.window_background,
+            ]
+            .map(Rgb::to_hex)
+        };
+        assert_eq!(
+            hex(&settings.light),
+            ["#1f2328", "#ffffff", "#1f2328", "#ececec"]
+        );
+        assert_eq!(
+            hex(&settings.dark),
+            ["#e6e6e6", "#1e1e1e", "#e6e6e6", "#323232"]
+        );
+        for values in [&settings.light, &settings.dark] {
+            let fonts = &values.page_fonts;
+            assert_eq!(fonts.latin, None);
+            assert_eq!(fonts.korean.as_deref(), Some("Apple SD Gothic Neo"));
+            assert_eq!(fonts.monospace, None);
+            assert_eq!((fonts.size, fonts.line_height), (16.0, 1.6));
+            assert_eq!(values.window_font, WindowFont::default());
+            assert_eq!(
+                (
+                    values.window_font.family.as_deref(),
+                    values.window_font.size
+                ),
+                (None, 13.0)
+            );
+        }
+        // The window frame and the page can be told apart (STANDARD §8).
+        for values in [&settings.light, &settings.dark] {
+            assert_ne!(values.window_background, values.page_background);
+        }
+    }
+
+    #[test]
     fn json_round_trip() {
-        let mut settings = Settings::default();
-        settings.duplicate_active_font_set();
-        settings.edit_active_font_set(|set| set.korean = Some("Nanum Gothic".into()));
-        settings.color_mode = ColorMode::Custom;
-        settings.background_color = Rgb::new(0x10, 0x20, 0x30);
+        let mut settings = Settings {
+            theme: Theme::Custom,
+            ..Settings::default()
+        };
+        settings.edit_theme(|values| {
+            values.page_background = Rgb::new(0x10, 0x20, 0x30);
+            values.page_fonts.korean = Some("Nanum Gothic".into());
+            values.window_font.family = Some("Avenir Next".into());
+        });
         assert_eq!(Settings::from_json(&settings.to_json()), settings);
+        let json = settings.to_json();
+        assert!(json.contains("\"theme\":\"custom\""), "{json}");
+        assert!(json.contains("\"pageBackground\":\"#102030\""), "{json}");
         assert!(
-            settings
+            Settings::default()
                 .to_json()
-                .contains("\"backgroundColor\":\"#102030\"")
+                .contains("\"theme\":\"system\"")
         );
     }
 
     #[test]
     fn normalization_repairs_values() {
         let json = r#"{
-            "fontSets": [
-                {"name": " A ", "size": 200, "lineHeight": 0.1, "latin": "  "},
-                {"name": "a"},
-                {"name": "default"},
-                {"name": ""}
-            ],
-            "activeFontSet": "missing",
+            "theme": "light",
+            "light": {
+                "pageFonts": {"size": 200, "lineHeight": 0.1, "latin": "  ", "korean": " Nanum Gothic "},
+                "windowFont": {"family": "", "size": 9.6}
+            },
+            "dark": {"windowFont": {"size": 30}},
             "fixedMargin": -5,
             "zoom": 9
         }"#;
         let settings = Settings::from_json(json);
-        assert_eq!(settings.font_set_names(), ["Default", "A"]);
-        let set = settings.font_set("A").unwrap();
-        assert_eq!(set.size, FONT_SIZE_MAX);
-        assert_eq!(set.line_height, LINE_HEIGHT_MIN);
-        assert_eq!(set.latin, None);
-        assert_eq!(settings.active_font_set, DEFAULT_FONT_SET);
+        let fonts = &settings.light.page_fonts;
+        assert_eq!(fonts.size, FONT_SIZE_MAX);
+        assert_eq!(fonts.line_height, LINE_HEIGHT_MIN);
+        assert_eq!(fonts.latin, None);
+        assert_eq!(fonts.korean.as_deref(), Some("Nanum Gothic"));
+        assert_eq!(settings.light.window_font.family, None);
+        assert_eq!(settings.light.window_font.size, 10.0);
+        assert_eq!(settings.dark.window_font.size, WINDOW_FONT_SIZE_MAX);
         assert_eq!(settings.fixed_margin, FIXED_MARGIN_MIN);
         assert_eq!(settings.zoom, 3.0);
     }
 
     #[test]
-    fn default_font_set_matches_the_standard() {
-        let set = Settings::default_font_set();
-        assert_eq!(set.name, DEFAULT_FONT_SET);
-        assert_eq!(set.latin, None);
-        assert_eq!(set.korean.as_deref(), Some("Apple SD Gothic Neo"));
-        assert_eq!(set.monospace, None);
-        assert_eq!((set.size, set.line_height), (16.0, 1.6));
+    fn system_uses_light_or_dark() {
+        let mut settings = Settings::default();
+        settings.light.page_text = Rgb::new(1, 2, 3);
+        assert_eq!(settings.effective_theme(false), Theme::Light);
+        assert_eq!(settings.effective_theme(true), Theme::Dark);
+        assert_eq!(
+            settings.effective_values(false).page_text,
+            Rgb::new(1, 2, 3)
+        );
+        assert_eq!(settings.effective_values(true), &ThemeValues::dark());
+        assert_eq!(settings.values(Theme::System), None);
+        // System has nothing to change or reset.
+        settings.edit_theme(|values| values.page_text = Rgb::new(9, 9, 9));
+        settings.reset_theme();
+        assert_eq!(settings.light.page_text, Rgb::new(1, 2, 3));
+
+        settings.theme = Theme::Custom;
+        assert_eq!(settings.effective_theme(true), Theme::Custom);
     }
 
     #[test]
-    fn default_font_set_is_immutable() {
-        let mut settings = Settings::default();
-        assert!(!settings.edit_active_font_set(|set| set.size = 20.0));
-        assert_eq!(settings.active_font_set(), Settings::default_font_set());
+    fn reset_returns_light_and_dark_to_their_defaults() {
+        let mut settings = Settings {
+            theme: Theme::Dark,
+            ..Settings::default()
+        };
+        settings.edit_theme(|values| {
+            values.window_background = Rgb::new(0, 0, 0);
+            values.page_fonts.size = 20.0;
+            values.window_font.size = 15.0;
+        });
+        assert_ne!(settings.dark, ThemeValues::dark());
+        settings.reset_theme();
+        assert_eq!(settings.dark, ThemeValues::dark());
+
+        // Custom has no default values to return to.
+        settings.theme = Theme::Custom;
+        settings.edit_theme(|values| values.page_text = Rgb::new(5, 5, 5));
+        settings.reset_theme();
+        assert_eq!(settings.custom.page_text, Rgb::new(5, 5, 5));
+    }
+
+    #[test]
+    fn automatic_colors_become_system() {
+        let json = r##"{
+            "fontSets": [],
+            "activeFontSet": "Default",
+            "colorMode": "automatic",
+            "textColor": "#1f2328",
+            "backgroundColor": "#ffffff",
+            "marginMode": "fixed",
+            "fixedMargin": 32,
+            "zoom": 1.25,
+            "aiModel": "external",
+            "externalLlm": {"url": "http://localhost", "apiKey": "key"}
+        }"##;
+        let settings = Settings::from_json(json);
+        assert_eq!(settings.theme, Theme::System);
+        assert_eq!(settings.light, ThemeValues::light());
+        assert_eq!(settings.dark, ThemeValues::dark());
+        assert_eq!(settings.custom, ThemeValues::light());
+        // Everything else is kept.
+        assert_eq!(settings.margin_mode, MarginMode::Fixed);
+        assert_eq!(settings.fixed_margin, 32.0);
+        assert_eq!(settings.zoom, 1.25);
+        assert_eq!(settings.ai_model, AiModel::External);
+        assert_eq!(settings.external_llm.api_key, "key");
+        // `automatic` is not written again.
+        let json = settings.to_json();
+        assert!(json.contains("\"theme\":\"system\""));
+        assert!(!json.contains("automatic") && !json.contains("colorMode"));
+    }
+
+    #[test]
+    fn custom_colors_and_the_font_set_in_use_are_kept() {
+        let json = r##"{
+            "fontSets": [
+                {"name": "Reading", "latin": "Georgia", "korean": "Nanum Myeongjo", "size": 18, "lineHeight": 1.8},
+                {"name": "Other", "size": 12}
+            ],
+            "activeFontSet": "Reading",
+            "colorMode": "custom",
+            "textColor": "#dddddd",
+            "backgroundColor": "#101010"
+        }"##;
+        let settings = Settings::from_json(json);
+        assert_eq!(settings.theme, Theme::Custom);
+        let custom = &settings.custom;
+        assert_eq!(custom.page_text, Rgb::new(0xdd, 0xdd, 0xdd));
+        assert_eq!(custom.page_background, Rgb::new(0x10, 0x10, 0x10));
+        // A dark page gets the window colors of Dark.
+        assert_eq!(custom.window_text, ThemeValues::dark().window_text);
         assert_eq!(
-            settings.rename_font_set(DEFAULT_FONT_SET, "X"),
-            Err(NameError::Reserved)
+            custom.window_background,
+            ThemeValues::dark().window_background
+        );
+        assert_eq!(custom.window_font, WindowFont::default());
+        let reading = PageFonts {
+            latin: Some("Georgia".into()),
+            korean: Some("Nanum Myeongjo".into()),
+            monospace: None,
+            size: 18.0,
+            line_height: 1.8,
+        };
+        for values in [&settings.light, &settings.dark, &settings.custom] {
+            assert_eq!(values.page_fonts, reading);
+        }
+        // The colors of Light and Dark are their defaults.
+        assert_eq!(settings.light.page_background, Rgb::new(0xff, 0xff, 0xff));
+        assert_eq!(
+            settings.dark.window_background,
+            ThemeValues::dark().window_background
         );
     }
 
     #[test]
-    fn font_set_lifecycle() {
-        let mut settings = Settings::default();
-        assert_eq!(settings.duplicate_active_font_set(), "Custom");
-        assert!(settings.edit_active_font_set(|set| set.size = 18.0));
-        assert_eq!(settings.duplicate_active_font_set(), "Custom 2");
-        assert_eq!(settings.active_font_set().size, 18.0);
-
-        assert_eq!(
-            settings.rename_font_set("Custom 2", " custom "),
-            Err(NameError::Duplicate)
+    fn a_light_custom_page_gets_the_window_colors_of_light() {
+        let settings = Settings::from_json(
+            r##"{"colorMode": "custom", "textColor": "#3b3024", "backgroundColor": "#f4ecd8"}"##,
         );
+        assert_eq!(settings.theme, Theme::Custom);
         assert_eq!(
-            settings.rename_font_set("Custom 2", "DEFAULT"),
-            Err(NameError::Reserved)
+            settings.custom.window_background,
+            ThemeValues::light().window_background
         );
-        assert_eq!(
-            settings.rename_font_set("Custom 2", "  "),
-            Err(NameError::Empty)
-        );
-        assert_eq!(settings.rename_font_set("Custom 2", " Reading "), Ok(()));
-        assert_eq!(settings.active_font_set, "Reading");
-
-        settings.delete_font_set("Reading");
-        assert_eq!(settings.active_font_set, DEFAULT_FONT_SET);
-        assert_eq!(settings.font_set_names(), ["Default", "Custom"]);
-
-        settings.select_font_set("Custom");
-        assert_eq!(settings.active_font_set().size, 18.0);
-        settings.select_font_set("nope");
-        assert!(settings.is_default_font_set_active());
+        assert_eq!(settings.custom.page_fonts, PageFonts::default());
     }
 
     #[test]
@@ -699,7 +918,9 @@ mod tests {
         assert_eq!(Rgb::parse_hex("1f2328"), None);
         assert_eq!(Rgb::parse_hex("#12345"), None);
         assert!(Rgb::new(0x1e, 0x1e, 0x1e).is_dark());
+        assert!(Rgb::new(0x32, 0x32, 0x32).is_dark());
         assert!(!Rgb::new(0xff, 0xff, 0xff).is_dark());
+        assert!(!Rgb::new(0xec, 0xec, 0xec).is_dark());
         assert!(!Rgb::new(0xf4, 0xec, 0xd8).is_dark());
     }
 }
