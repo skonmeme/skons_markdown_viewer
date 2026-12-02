@@ -31,6 +31,8 @@ const INTERFACE_STYLE_KEY: &str = "AppleInterfaceStyle";
 const APPEARANCE_CHANGED: &str = "AppleInterfaceThemeChangedNotification";
 /// Time for the setting to change before it is read again.
 const APPEARANCE_DELAY: Duration = Duration::from_millis(100);
+/// Space between the window buttons and the title, as macOS 26 leaves it.
+const TITLE_GAP: f64 = 16.0;
 
 /// Whether macOS uses the dark appearance. The app sets an appearance of its
 /// own, so the appearance of macOS is read from its setting.
@@ -181,26 +183,21 @@ impl TitleLabel {
         let title_bar = unsafe { first.superview() }?;
         let label = NSTextField::labelWithString(&window.title(), mtm);
         label.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
-        label.setAlignment(NSTextAlignment::Center);
+        label.setAlignment(NSTextAlignment::Left);
         label.setTranslatesAutoresizingMaskIntoConstraints(false);
         label.setContentCompressionResistancePriority_forOrientation(
             250.0,
             NSLayoutConstraintOrientation::Horizontal,
         );
         title_bar.addSubview(&label);
-        // Centered in the window, unless that would cover the buttons.
-        let centered = label
-            .centerXAnchor()
-            .constraintEqualToAnchor(&title_bar.centerXAnchor());
-        centered.setPriority(750.0);
+        // Where macOS 26 starts the title: after the buttons, on their line.
         NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&[
-            centered,
             label
                 .centerYAnchor()
                 .constraintEqualToAnchor(&first.centerYAnchor()),
             label
                 .leadingAnchor()
-                .constraintGreaterThanOrEqualToAnchor_constant(&last.trailingAnchor(), 12.0),
+                .constraintEqualToAnchor_constant(&last.trailingAnchor(), TITLE_GAP),
             label
                 .trailingAnchor()
                 .constraintLessThanOrEqualToAnchor_constant(&title_bar.trailingAnchor(), -12.0),
