@@ -29,7 +29,7 @@
     <text x="538" y="86">read file, watch, print</text>
     <text x="119" y="150" font-weight="600">SettingsController</text>
     <text x="119" y="168">Settings window</text>
-    <text x="119" y="184" fill="#57606a">settings_store · fonts</text>
+    <text x="119" y="184" fill="#57606a">settings_store · fonts · theme</text>
     <text x="327" y="150" font-weight="600">help</text>
     <text x="327" y="168">usage guide by</text>
     <text x="327" y="184">system language</text>

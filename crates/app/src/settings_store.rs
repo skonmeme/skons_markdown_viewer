@@ -57,20 +57,28 @@ pub fn update(mtm: MainThreadMarker, change: impl FnOnce(&mut Settings)) {
         true
     });
     if changed {
-        for viewer in crate::viewer::ViewerController::all(mtm) {
-            viewer.apply_settings();
-        }
-        crate::settings_window::SettingsController::refresh_if_open(mtm);
+        apply_everywhere(mtm);
     }
 }
 
-/// The user stylesheet for the current settings.
+/// Applies the current settings to the app and to every window.
+pub fn apply_everywhere(mtm: MainThreadMarker) {
+    crate::theme::apply_appearance(mtm, &crate::theme::current_values());
+    for viewer in crate::viewer::ViewerController::all(mtm) {
+        viewer.apply_settings();
+    }
+    crate::settings_window::SettingsController::refresh_if_open(mtm);
+}
+
+/// The user stylesheet for the current settings and the theme in use.
 pub fn user_stylesheet(mtm: MainThreadMarker) -> String {
     let settings = current();
-    let faces = settings
-        .active_font_set()
+    let values = settings.effective_values(crate::theme::system_is_dark());
+    let faces = values
+        .page_fonts
         .korean
-        .map(|family| crate::fonts::faces(mtm, &family))
+        .as_ref()
+        .map(|family| crate::fonts::faces(mtm, family))
         .unwrap_or_default();
-    style::user_stylesheet(&settings, &faces)
+    style::user_stylesheet(&settings, values, &faces)
 }

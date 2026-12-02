@@ -1,6 +1,7 @@
-//! The find bar shown above the document (STANDARD §6.1–§6.3).
+//! The find bar shown above the document (STANDARD §6.1–§6.3). It is drawn
+//! with the window colors and the window font of the theme (STANDARD §8).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, ProtocolObject};
@@ -12,15 +13,20 @@ use objc2_app_kit::{
     NSControl, NSControlStateValueOn, NSFont, NSImage, NSLayoutConstraint,
     NSLayoutConstraintOrientation, NSResponder, NSSearchField, NSSearchFieldCell,
     NSSegmentSwitchTracking, NSSegmentedControl, NSStackView, NSTextField, NSTextFieldCell,
-    NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView, NSVisualEffectBlendingMode,
-    NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSArray, NSEdgeInsets, NSObject, NSPoint, NSRange, NSRect, NSSize};
 use objc2_web_kit::WKWebView;
 use smv_core::search::Mode;
+use smv_core::settings::ThemeValues;
 
-use crate::util::ns;
+use crate::theme;
+use crate::util::{color, ns};
 use crate::viewer::ViewerController;
+
+const MATCH_CASE_TITLE: &str = "Match Case";
+/// Opacity of the title of Match Case while it cannot be used.
+const DISABLED_TITLE_ALPHA: f64 = 0.4;
 
 /// Height of the mode token and the gaps around it.
 const TOKEN_HEIGHT: f64 = 16.0;
@@ -99,7 +105,8 @@ impl SearchField {
 }
 
 pub struct FindBar {
-    view: Retained<NSView>,
+    /// Filled with the window background color.
+    view: Retained<NSBox>,
     field: Retained<SearchField>,
     token_box: Retained<NSBox>,
     token_label: Retained<NSTextField>,
@@ -107,6 +114,8 @@ pub struct FindBar {
     navigation: Retained<NSSegmentedControl>,
     status: Retained<NSTextField>,
     match_case: Retained<NSButton>,
+    /// The window text color, for the title of Match Case.
+    text_color: RefCell<Option<Retained<NSColor>>>,
     /// Web view top pinned to the window top (find bar hidden).
     web_top_hidden: Retained<NSLayoutConstraint>,
     /// Web view top pinned to the find bar bottom (find bar shown).
@@ -193,7 +202,7 @@ impl FindBar {
 
         let match_case = unsafe {
             NSButton::checkboxWithTitle_target_action(
-                &ns("Match Case"),
+                &ns(MATCH_CASE_TITLE),
                 Some(target_object),
                 Some(sel!(smvFindOptionsChanged:)),
                 mtm,
@@ -228,13 +237,9 @@ impl FindBar {
         let separator = NSBox::new(mtm);
         separator.setBoxType(NSBoxType::Separator);
 
-        // A system material keeps the native controls legible on any custom
-        // document background.
-        let background = NSVisualEffectView::new(mtm);
-        background.setMaterial(NSVisualEffectMaterial::HeaderView);
-        background.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
-        background.setState(NSVisualEffectState::FollowsWindowActiveState);
-        let view: Retained<NSView> = Retained::into_super(background);
+        // Filled with the window background color of the theme; the separator
+        // below it divides it from the page.
+        let view = theme::color_box(mtm);
         for subview in [&*stack as &NSView, &separator] {
             subview.setTranslatesAutoresizingMaskIntoConstraints(false);
             view.addSubview(subview);
@@ -325,37 +330,90 @@ impl FindBar {
         self.token.set(mode);
         self.match_case
             .setEnabled(mode.is_none_or(|m| m == Mode::Keyword));
+        self.style_match_case();
         match mode {
-            Some(mode) => {
-                self.token_label.setStringValue(&ns(mode.name()));
-                self.token_label.sizeToFit();
-                let label = self.token_label.frame().size;
-                let size = NSSize::new(label.width + 2.0 * TOKEN_PADDING, TOKEN_HEIGHT);
-                self.token_label.setFrameOrigin(NSPoint::new(
-                    TOKEN_PADDING,
-                    ((TOKEN_HEIGHT - label.height) / 2.0).round(),
-                ));
-                let bounds = self.field.bounds();
-                let start = self
-                    .field
-                    .cell()
-                    .and_then(|cell| cell.downcast::<NSSearchFieldCell>().ok())
-                    .map_or(22.0, |cell| {
-                        let button = cell.searchButtonRectForBounds(bounds);
-                        button.origin.x + button.size.width
-                    });
-                let y = ((bounds.size.height - TOKEN_HEIGHT) / 2.0).round();
-                self.token_box
-                    .setFrame(NSRect::new(NSPoint::new(start, y), size));
-                self.token_box.setHidden(false);
-                self.field.ivars().inset.set(size.width + TOKEN_GAP);
-            }
+            Some(_) => self.layout_token(),
             None => {
                 self.token_box.setHidden(true);
                 self.field.ivars().inset.set(0.0);
             }
         }
         self.refresh_editor(caret);
+    }
+
+    /// Sizes and places the token for its mode and its font.
+    fn layout_token(&self) {
+        let Some(mode) = self.token.get() else {
+            return;
+        };
+        self.token_label.setStringValue(&ns(mode.name()));
+        self.token_label.sizeToFit();
+        let label = self.token_label.frame().size;
+        let bounds = self.field.bounds();
+        // Taller for a large window font, but never taller than the field.
+        let height = (label.height + 2.0)
+            .max(TOKEN_HEIGHT)
+            .min(bounds.size.height);
+        let size = NSSize::new(label.width + 2.0 * TOKEN_PADDING, height);
+        self.token_box.setCornerRadius(height / 2.0);
+        self.token_label.setFrameOrigin(NSPoint::new(
+            TOKEN_PADDING,
+            ((height - label.height) / 2.0).round(),
+        ));
+        let start = self
+            .field
+            .cell()
+            .and_then(|cell| cell.downcast::<NSSearchFieldCell>().ok())
+            .map_or(22.0, |cell| {
+                let button = cell.searchButtonRectForBounds(bounds);
+                button.origin.x + button.size.width
+            });
+        let y = ((bounds.size.height - height) / 2.0).round();
+        self.token_box
+            .setFrame(NSRect::new(NSPoint::new(start, y), size));
+        self.token_box.setHidden(false);
+        self.field.ivars().inset.set(size.width + TOKEN_GAP);
+    }
+
+    /// Draws the find bar with the window colors and the window font of the
+    /// theme (STANDARD §8).
+    pub fn apply_theme(&self, mtm: MainThreadMarker, values: &ThemeValues) {
+        self.view.setFillColor(&color(values.window_background));
+        let text = color(values.window_text);
+        let font = theme::window_font(mtm, &values.window_font, None, false);
+        for label in [&self.status, &self.token_label] {
+            label.setTextColor(Some(&text));
+            label.setFont(Some(&font));
+        }
+        self.text_color.replace(Some(text));
+        self.style_match_case();
+        if self.token.get().is_some() {
+            let caret = self.caret();
+            self.layout_token();
+            match caret {
+                Some(caret) => self.refresh_editor(caret),
+                None => {
+                    let field: &NSView = &self.field;
+                    field.setNeedsDisplay(true);
+                }
+            }
+        }
+    }
+
+    /// The title of Match Case in the window text color, fainter while it
+    /// cannot be used.
+    fn style_match_case(&self) {
+        let Some(text) = self.text_color.borrow().clone() else {
+            return;
+        };
+        let text = if self.match_case.isEnabled() {
+            text
+        } else {
+            text.colorWithAlphaComponent(DISABLED_TITLE_ALPHA)
+        };
+        let font = NSFont::systemFontOfSize(NSFont::systemFontSize());
+        self.match_case
+            .setAttributedTitle(&theme::colored_title(MATCH_CASE_TITLE, &text, &font));
     }
 
     /// Lays the field editor out again after the room for the token changed.
@@ -395,7 +453,7 @@ fn as_view(view: &impl AsRef<NSView>) -> Retained<NSView> {
 
 /// A find bar that is not yet placed in a window.
 pub struct FindBarBuilder {
-    view: Retained<NSView>,
+    view: Retained<NSBox>,
     field: Retained<SearchField>,
     token_box: Retained<NSBox>,
     token_label: Retained<NSTextField>,
@@ -407,7 +465,7 @@ pub struct FindBarBuilder {
 impl FindBarBuilder {
     /// Places the find bar above `web_view` inside `content`.
     pub fn install(self, content: &NSView, web_view: &WKWebView) -> FindBar {
-        for subview in [&*self.view, web_view as &NSView] {
+        for subview in [&*self.view as &NSView, web_view as &NSView] {
             subview.setTranslatesAutoresizingMaskIntoConstraints(false);
             content.addSubview(subview);
         }
@@ -447,6 +505,7 @@ impl FindBarBuilder {
             navigation: self.navigation,
             status: self.status,
             match_case: self.match_case,
+            text_color: RefCell::new(None),
             web_top_hidden,
             web_top_shown,
         }

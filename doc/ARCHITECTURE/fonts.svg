@@ -7,7 +7,7 @@
   <rect width="900" height="330" fill="#ffffff"/>
 
   <rect x="20" y="20" width="230" height="150" rx="8" fill="#f6f8fa" stroke="#d0d7de"/>
-  <text x="34" y="44" font-weight="700">Font set</text>
+  <text x="34" y="44" font-weight="700">Page fonts of the theme</text>
   <text x="34" y="68">Latin: Georgia</text>
   <text x="34" y="88">Korean: AppleMyungjo</text>
   <text x="34" y="108">Monospace: System</text>
