@@ -84,14 +84,15 @@ The page shows the document text between a left and a right margin of the same w
 Automatic margins are the default. The margin `M` on each side depends on the width `W` of the page, both in points at 100 % zoom. Points are the unit in which macOS measures the screen, not the pixels of the display: on a display used at 2×, a width of 3840 pixels is 1920 pt.
 
 ```
-M(W) = 8                               W ≤ 480
-M(W) = 8 + 136 × (W − 480) / 1440      480 ≤ W ≤ 1920
-M(W) = 0.075 × W                       W ≥ 1920
+M(W) = 8                                W ≤ 480
+M(W) = 8 + 136 × (W − 480) / 1440       480 ≤ W ≤ 1920
+M(W) = 144 + 52 × (W − 1920) / 1920     1920 ≤ W ≤ 3840
+M(W) = 196                              W ≥ 3840
 ```
 
-As a single formula, `M(W) = max(8, min(8 + 136 × (W − 480) / 1440, 0.075 × W))`.
+As a single formula, `M(W) = max(8, min(8 + 136 × (W − 480) / 1440, 144 + 52 × (W − 1920) / 1920, 196))`.
 
-A narrow page (up to 480 pt wide) keeps a margin of 8 pt on each side. From there the margin grows linearly with the width until, at 1920 pt, both margins together take 15 % of the width (144 pt each). On wider pages both margins together keep taking 15 % of the width (Figure 2).
+A narrow page (up to 480 pt wide) keeps a margin of 8 pt on each side. From there the margin grows linearly with the width until, at 1920 pt, both margins together take 15 % of the width (144 pt each). From 1920 pt the margin grows linearly but more slowly and reaches 196 pt at 3840 pt. Wider pages keep a margin of 196 pt, the largest automatic margin (Figure 2).
 
 | Page width `W` | Margin `M` | Both margins / `W` | Text width |
 |---:|---:|---:|---:|
@@ -100,7 +101,9 @@ A narrow page (up to 480 pt wide) keeps a margin of 8 pt on each side. From ther
 | 1024 | 59 | 11.6 % | 905 |
 | 1440 | 99 | 13.7 % | 1243 |
 | 1920 | 144 | 15 % | 1632 |
-| 2560 | 192 | 15 % | 2176 |
+| 2560 | 161 | 12.6 % | 2237 |
+| 3840 | 196 | 10.2 % | 3448 |
+| 5120 | 196 | 7.7 % | 4728 |
 
 ![Figure 2. Automatic margin as a function of the page width](STANDARD/auto-margin.svg)
 
