@@ -10,16 +10,29 @@ use crate::settings::{MarginMode, PageFonts, Settings, ThemeValues};
 pub const AUTO_MARGIN_MIN: f64 = 8.0;
 /// Viewport width up to which the automatic margin stays at its minimum.
 pub const AUTO_MARGIN_THRESHOLD: f64 = 480.0;
-/// Viewport width from which both automatic margins together take
-/// [`AUTO_MARGIN_SHARE`] of the width.
+/// Viewport width at which both automatic margins together take
+/// [`AUTO_MARGIN_SHARE`] of the width. From there the margin grows more
+/// slowly.
 pub const AUTO_MARGIN_SHARE_WIDTH: f64 = 1920.0;
-/// Share of the width taken by both automatic margins together from
-/// [`AUTO_MARGIN_SHARE_WIDTH`] on.
+/// Share of the width taken by both automatic margins together at
+/// [`AUTO_MARGIN_SHARE_WIDTH`].
 pub const AUTO_MARGIN_SHARE: f64 = 0.15;
+/// Largest automatic margin, in CSS pixels.
+pub const AUTO_MARGIN_MAX: f64 = 196.0;
+/// Viewport width from which the automatic margin stays at
+/// [`AUTO_MARGIN_MAX`].
+pub const AUTO_MARGIN_MAX_WIDTH: f64 = 3840.0;
+/// Automatic margin at [`AUTO_MARGIN_SHARE_WIDTH`].
+const AUTO_MARGIN_AT_SHARE_WIDTH: f64 = AUTO_MARGIN_SHARE_WIDTH * AUTO_MARGIN_SHARE / 2.0;
 /// Margin gained between the threshold and [`AUTO_MARGIN_SHARE_WIDTH`].
-const AUTO_MARGIN_RISE: f64 = AUTO_MARGIN_SHARE_WIDTH * AUTO_MARGIN_SHARE / 2.0 - AUTO_MARGIN_MIN;
+const AUTO_MARGIN_RISE: f64 = AUTO_MARGIN_AT_SHARE_WIDTH - AUTO_MARGIN_MIN;
 /// Width over which [`AUTO_MARGIN_RISE`] is gained.
 const AUTO_MARGIN_RUN: f64 = AUTO_MARGIN_SHARE_WIDTH - AUTO_MARGIN_THRESHOLD;
+/// Margin gained between [`AUTO_MARGIN_SHARE_WIDTH`] and
+/// [`AUTO_MARGIN_MAX_WIDTH`].
+const AUTO_MARGIN_SLOW_RISE: f64 = AUTO_MARGIN_MAX - AUTO_MARGIN_AT_SHARE_WIDTH;
+/// Width over which [`AUTO_MARGIN_SLOW_RISE`] is gained.
+const AUTO_MARGIN_SLOW_RUN: f64 = AUTO_MARGIN_MAX_WIDTH - AUTO_MARGIN_SHARE_WIDTH;
 /// A fixed margin never exceeds this share of the viewport width.
 pub const FIXED_MARGIN_MAX_RATIO: f64 = 0.25;
 
@@ -42,13 +55,13 @@ pub struct FontFace {
 }
 
 /// Automatic margin for a viewport of `width` CSS pixels:
-/// `max(8, min(8 + 136 × (width − 480) / 1440, 0.075 × width))`.
+/// `max(8, min(8 + 136 × (width − 480) / 1440, 144 + 52 × (width − 1920) / 1920, 196))`.
 pub fn automatic_margin(width: f64) -> f64 {
     let linear =
         AUTO_MARGIN_MIN + (width - AUTO_MARGIN_THRESHOLD) * AUTO_MARGIN_RISE / AUTO_MARGIN_RUN;
-    linear
-        .min(width * AUTO_MARGIN_SHARE / 2.0)
-        .max(AUTO_MARGIN_MIN)
+    let slow = AUTO_MARGIN_AT_SHARE_WIDTH
+        + (width - AUTO_MARGIN_SHARE_WIDTH) * AUTO_MARGIN_SLOW_RISE / AUTO_MARGIN_SLOW_RUN;
+    linear.min(slow).min(AUTO_MARGIN_MAX).max(AUTO_MARGIN_MIN)
 }
 
 /// Builds the stylesheet that applies the page values of a theme and the
@@ -115,8 +128,7 @@ pub fn user_stylesheet(
 fn margin_value(settings: &Settings) -> String {
     match settings.margin_mode {
         MarginMode::Automatic => format!(
-            "max({AUTO_MARGIN_MIN}px, min({AUTO_MARGIN_MIN}px + (100vw - {AUTO_MARGIN_THRESHOLD}px) * {AUTO_MARGIN_RISE} / {AUTO_MARGIN_RUN}, {}vw))",
-            AUTO_MARGIN_SHARE / 2.0 * 100.0
+            "max({AUTO_MARGIN_MIN}px, min({AUTO_MARGIN_MIN}px + (100vw - {AUTO_MARGIN_THRESHOLD}px) * {AUTO_MARGIN_RISE} / {AUTO_MARGIN_RUN}, {AUTO_MARGIN_AT_SHARE_WIDTH}px + (100vw - {AUTO_MARGIN_SHARE_WIDTH}px) * {AUTO_MARGIN_SLOW_RISE} / {AUTO_MARGIN_SLOW_RUN}, {AUTO_MARGIN_MAX}px))"
         ),
         MarginMode::Fixed => format!(
             "min({}px, {}vw)",
@@ -242,7 +254,9 @@ mod tests {
         assert_eq!(automatic_margin(480.0), 8.0);
         assert_eq!(automatic_margin(1200.0), 76.0);
         assert_eq!(automatic_margin(1920.0), 144.0);
-        assert_eq!(automatic_margin(2560.0), 192.0);
+        assert!((automatic_margin(2560.0) - 161.333).abs() < 0.001);
+        assert_eq!(automatic_margin(3840.0), 196.0);
+        assert_eq!(automatic_margin(5120.0), 196.0);
     }
 
     #[test]
@@ -265,9 +279,9 @@ mod tests {
         ));
         assert!(css.contains("--smv-font-size: 16px;"));
         assert!(css.contains("--smv-line-height: 1.6;"));
-        assert!(
-            css.contains("--smv-margin: max(8px, min(8px + (100vw - 480px) * 136 / 1440, 7.5vw));")
-        );
+        assert!(css.contains(
+            "--smv-margin: max(8px, min(8px + (100vw - 480px) * 136 / 1440, 144px + (100vw - 1920px) * 52 / 1920, 196px));"
+        ));
         assert!(css.contains("color-scheme: light;"));
         assert!(css.contains("--smv-fg: #1f2328;"));
         assert!(css.contains("--smv-bg: #ffffff;"));
