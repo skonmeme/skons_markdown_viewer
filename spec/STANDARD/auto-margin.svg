@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 430" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="12" fill="#1f2328">
   <rect width="680" height="430" fill="#ffffff"/>
-  <text x="360" y="30" text-anchor="middle" font-size="15" font-weight="600">M(W) = max(8, min(8 + 136 × (W − 480) / 1440, 0.075 × W))</text>
+  <text x="360" y="30" text-anchor="middle" font-size="14" font-weight="600">M(W) = max(8, min(8 + 136 × (W − 480) / 1440, 144 + 52 × (W − 1920) / 1920, 196))</text>
 
   <!-- grid -->
   <g stroke="#e6e8eb" stroke-width="1">
@@ -27,14 +27,14 @@
   </g>
   <g text-anchor="middle" fill="#57606a">
     <text x="80" y="388">0</text>
-    <text x="150" y="388">400</text>
-    <text x="220" y="388">800</text>
-    <text x="290" y="388">1200</text>
-    <text x="360" y="388">1600</text>
-    <text x="430" y="388">2000</text>
-    <text x="500" y="388">2400</text>
-    <text x="570" y="388">2800</text>
-    <text x="640" y="388">3200</text>
+    <text x="150" y="388">640</text>
+    <text x="220" y="388">1280</text>
+    <text x="290" y="388">1920</text>
+    <text x="360" y="388">2560</text>
+    <text x="430" y="388">3200</text>
+    <text x="500" y="388">3840</text>
+    <text x="570" y="388">4480</text>
+    <text x="640" y="388">5120</text>
   </g>
   <g text-anchor="end" fill="#57606a">
     <text x="72" y="374">0</text>
@@ -50,29 +50,34 @@
 
   <!-- thresholds -->
   <g stroke="#8c959f" stroke-width="1" stroke-dasharray="4 4">
-    <line x1="164" y1="50" x2="164" y2="370"/>
-    <line x1="416" y1="50" x2="416" y2="370"/>
+    <line x1="132.5" y1="50" x2="132.5" y2="370"/>
+    <line x1="290" y1="50" x2="290" y2="370"/>
+    <line x1="500" y1="50" x2="500" y2="370"/>
   </g>
   <g fill="#57606a">
-    <text x="169" y="62">W = 480</text>
-    <text x="421" y="62">W = 1920</text>
+    <text x="137.5" y="62">W = 480</text>
+    <text x="295" y="62">W = 1920</text>
+    <text x="505" y="62">W = 3840</text>
   </g>
 
   <!-- margin curve -->
-  <polyline points="80,359.33 164,359.33 416,178 640,50" fill="none" stroke="#0969da" stroke-width="3" stroke-linejoin="round"/>
-  <text x="90" y="350" fill="#0969da">minimum 8</text>
-  <text x="236" y="294" fill="#0969da" transform="rotate(-35.7 236 294)">grows linearly</text>
-  <text x="440" y="190" fill="#0969da" transform="rotate(-29.7 440 190)">both margins: 15 % of W</text>
+  <polyline points="80,359.33 132.5,359.33 290,178 500,108.67 640,108.67" fill="none" stroke="#0969da" stroke-width="3" stroke-linejoin="round"/>
+  <text x="88" y="350" fill="#0969da">min 8</text>
+  <text x="180" y="289" fill="#0969da" transform="rotate(-49 180 289)">grows linearly</text>
+  <text x="390" y="134.5" fill="#0969da" transform="rotate(-18.3 390 134.5)">grows slowly</text>
+  <text x="540" y="99.4" fill="#0969da">max 196</text>
 
   <!-- samples -->
   <g fill="#0969da">
-    <circle cx="220" cy="319.04" r="4"/>
-    <circle cx="332" cy="238.44" r="4"/>
-    <circle cx="416" cy="178" r="4"/>
-    <circle cx="528" cy="114" r="4"/>
+    <circle cx="167.5" cy="319.04" r="4"/>
+    <circle cx="237.5" cy="238.44" r="4"/>
+    <circle cx="290" cy="178" r="4"/>
+    <circle cx="360" cy="154.89" r="4"/>
+    <circle cx="500" cy="108.67" r="4"/>
   </g>
-  <text x="230" y="335">W 800 → M 38</text>
-  <text x="342" y="254">W 1440 → M 99</text>
-  <text x="406" y="172" text-anchor="end">W 1920 → M 144</text>
-  <text x="518" y="104" text-anchor="end">W 2560 → M 192</text>
+  <text x="177.5" y="335">W 800 → M 38</text>
+  <text x="247.5" y="254">W 1440 → M 99</text>
+  <text x="280" y="172" text-anchor="end">W 1920 → M 144</text>
+  <text x="370" y="171">W 2560 → M 161</text>
+  <text x="510" y="124.67">W 3840 → M 196</text>
 </svg>

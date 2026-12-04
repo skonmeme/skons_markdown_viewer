@@ -73,7 +73,7 @@ The app icon is an Icon Composer document (`.icon`) in the Liquid Glass icon for
 - Zoom: View > Zoom In, Zoom Out and Actual Size change the size of the page between 50 % and 300 %.
 - Printing: File > Print… prints the document. Printed pages always use dark text on a white background.
 - Text in a document can be selected and copied.
-- The page follows the light or dark appearance of macOS unless custom colors are chosen (§8).
+- The page and the windows of the app follow the light or dark appearance of macOS only when the theme is System (§8).
 
 ## 5. Margins
 
@@ -84,14 +84,15 @@ The page shows the document text between a left and a right margin of the same w
 Automatic margins are the default. The margin `M` on each side depends on the width `W` of the page, both in points at 100 % zoom. Points are the unit in which macOS measures the screen, not the pixels of the display: on a display used at 2×, a width of 3840 pixels is 1920 pt.
 
 ```
-M(W) = 8                               W ≤ 480
-M(W) = 8 + 136 × (W − 480) / 1440      480 ≤ W ≤ 1920
-M(W) = 0.075 × W                       W ≥ 1920
+M(W) = 8                                W ≤ 480
+M(W) = 8 + 136 × (W − 480) / 1440       480 ≤ W ≤ 1920
+M(W) = 144 + 52 × (W − 1920) / 1920     1920 ≤ W ≤ 3840
+M(W) = 196                              W ≥ 3840
 ```
 
-As a single formula, `M(W) = max(8, min(8 + 136 × (W − 480) / 1440, 0.075 × W))`.
+As a single formula, `M(W) = max(8, min(8 + 136 × (W − 480) / 1440, 144 + 52 × (W − 1920) / 1920, 196))`.
 
-A narrow page (up to 480 pt wide) keeps a margin of 8 pt on each side. From there the margin grows linearly with the width until, at 1920 pt, both margins together take 15 % of the width (144 pt each). On wider pages both margins together keep taking 15 % of the width (Figure 2).
+A narrow page (up to 480 pt wide) keeps a margin of 8 pt on each side. From there the margin grows linearly with the width until, at 1920 pt, both margins together take 15 % of the width (144 pt each). From 1920 pt the margin grows linearly but more slowly and reaches 196 pt at 3840 pt. Wider pages keep a margin of 196 pt, the largest automatic margin (Figure 2).
 
 | Page width `W` | Margin `M` | Both margins / `W` | Text width |
 |---:|---:|---:|---:|
@@ -100,7 +101,9 @@ A narrow page (up to 480 pt wide) keeps a margin of 8 pt on each side. From ther
 | 1024 | 59 | 11.6 % | 905 |
 | 1440 | 99 | 13.7 % | 1243 |
 | 1920 | 144 | 15 % | 1632 |
-| 2560 | 192 | 15 % | 2176 |
+| 2560 | 161 | 12.6 % | 2237 |
+| 3840 | 196 | 10.2 % | 3448 |
+| 5120 | 196 | 7.7 % | 4728 |
 
 ![Figure 2. Automatic margin as a function of the page width](STANDARD/auto-margin.svg)
 
@@ -199,35 +202,64 @@ AI search finds the blocks (§6.4) of the document that are related to the meani
 - The Latin font is used for English text and for every other character that is not Hangul.
 - Code uses a monospaced font. Hangul in code uses the monospaced font if that font contains Hangul, and the Korean font otherwise.
 
-### 7.2 Font sets
+### 7.2 Page fonts
 
-- A font set is a named combination of a Latin font, a Korean font, a monospaced font, a font size (8–48 pt) and a line height (1.0–2.5 times the font size).
-- The built-in font set "Default" is always available. It uses the system font for Latin text, Apple SD Gothic Neo for Korean text and the system monospaced font for code, with a font size of 16 pt and a line height of 1.6. It cannot be edited, renamed or deleted.
-- The user can add a font set (a copy of the active one), edit it, rename it, delete it and choose the active font set.
-- Font set names are unique, ignoring case. "Default" is reserved for the built-in font set.
+- The page fonts are a Latin font, a Korean font, a monospaced font, a font size (8–48 pt) and a line height (1.0–2.5 times the font size). Each theme has its own page fonts (§8).
 - Each font list offers "System Font" and the installed font families. The Korean list contains only families that include Hangul; the monospaced list contains only fixed-pitch families.
 
-## 8. Colors
+## 8. Theme
 
-- **Automatic** (default): the colors follow the macOS appearance — dark text on a light background in Light mode, light text on a dark background in Dark mode.
-- **Custom**: the user chooses the text color and the background color. They are used in both appearances.
-- The other colors of the page (links, borders, code backgrounds, syntax highlighting) are derived from the text and background colors so that they stay readable. A background counts as dark when its relative luminance is below 0.18.
+The theme sets the colors and the fonts of the page and of the windows of the app. The themes are Light, Dark, System and Custom; System is the default.
+
+- Light, Dark and Custom each have these values, and the user can change all of them:
+  - the page text color and the page background color;
+  - the page fonts (§7.2);
+  - the window text color and the window background color;
+  - the window font: a typeface, chosen from the same list as the Latin font, and a size from 10 to 16 pt in steps of 1 pt.
+- The values of Light, Dark and Custom are used whatever the appearance of macOS is.
+- System has no values of its own. While macOS uses the light appearance it uses the values of Light, and while macOS uses the dark appearance it uses the values of Dark. It changes when the appearance of macOS changes.
+- Light and Dark have the default values below, and Reset returns all values of the chosen theme to them (§9.1). Custom has no default values.
+
+| Value | Light | Dark |
+|---|---|---|
+| Page text color | `#1f2328` | `#e6e6e6` |
+| Page background color | `#ffffff` | `#1e1e1e` |
+| Window text color | `#1f2328` | `#e6e6e6` |
+| Window background color | `#ececec` | `#323232` |
+
+The default page fonts of Light and Dark are the system font for Latin text, Apple SD Gothic Neo for Korean text and the system monospaced font for code, with a font size of 16 pt and a line height of 1.6. Their default window font is the system font at 13 pt.
+
+**Page.**
+
+- The other colors of the page (links, borders, code backgrounds, syntax highlighting) are derived from the page text color and the page background color so that they stay readable. A background counts as dark when its relative luminance is below 0.18.
+- Printing uses the page fonts shown on the screen. Printed pages always use dark text on a white background (§4.5).
+
+**Windows.**
+
+- The theme applies to every window of the app.
+- The app draws these parts with the window colors and the window font:
+  - the title bars of document windows, the Help window and the Settings window: their background and their title, which is bold;
+  - the find bar: its background, the match counter and the mode token. The title of Match Case also uses the window text color;
+  - the Settings window: the backgrounds of the sidebar and the list, the group titles, which are bold, the labels and the names of the sidebar items. Here the window font is used at 13 pt, whatever its size.
+- macOS does not let an app choose the color of a window title, so the app hides the title drawn by macOS and draws the title itself.
+- The other parts of the windows use the system font, and the dark appearance of macOS when the window background color is dark (relative luminance below 0.18) or the light appearance otherwise. These parts are the window tab bar, standard controls (buttons, pop-up buttons, text fields, search fields, sliders and color wells), system windows (the Open panel, the About panel, alerts and the color panel) and menus.
+- With the default values the window background differs from the page background, so the window frame and the page can be told apart. The app does not prevent the user from choosing colors that make them alike.
+- The menu bar, the Dock and the app icon (§2.1) follow macOS.
 
 ## 9. Settings and menus
 
 ### 9.1 Settings window
 
-App menu > Settings… (⌘,) opens the Settings window. Its sidebar has a search field and the items Fonts, Colors, Margins and AI. All settings are shown in one list next to the sidebar, in four groups with these titles:
+App menu > Settings… (⌘,) opens the Settings window. Its sidebar has a search field and the items Theme, Margins and AI. All settings are shown in one list next to the sidebar, in three groups with these titles:
 
-- Fonts: font set, Latin font, Korean font, monospaced font, font size, line height (§7).
-- Colors: Automatic or Custom, text color, background color (§8).
+- Theme: theme, page colors, page fonts, window colors, window font, Reset (§7.2, §8).
 - Margins: Automatic or Fixed, fixed margin (§5).
 - AI: model, and the URL, model name, model options, API key and maximum tokens of an external LLM (§6.6).
 
 Window and sidebar:
 
 - The Settings window first opens at 560 × 580 pt. After that it opens with the size and position the user last gave it. It cannot be made narrower than 560 pt.
-- Each sidebar item has an icon to the left of its name: Fonts `textformat`, Colors `paintpalette`, Margins `arrow.left.and.right` and AI `sparkles` (SF Symbols).
+- Each sidebar item has an icon to the left of its name: Theme `paintpalette`, Margins `arrow.left.and.right` and AI `sparkles` (SF Symbols).
 - When the window is narrower than 700 pt, the sidebar becomes narrow and shows only the icons; pointing at an icon shows the name of its item. A magnifying glass takes the place of the search field. At 700 pt or more, the sidebar shows the search field and the icons with their names.
 - Clicking the magnifying glass widens the sidebar over the list, which stays where it is, and shows the search field, ready for typing. The widened sidebar looks like the sidebar of a wide window. It becomes narrow again when an item is chosen, when Esc is pressed or when the user clicks outside it. The text in the search field stays and keeps filtering the list; while there is text, the magnifying glass is shown in the accent color.
 - If the window is made 700 pt or wider while the sidebar is widened, the sidebar becomes the sidebar of a wide window and no longer covers the list.
@@ -235,7 +267,18 @@ Window and sidebar:
 Navigation and search:
 
 - Choosing an item in the sidebar scrolls the list so that the title of its group is at the top. When the list is scrolled, the sidebar selects the group at the top. The list scrolls when it is taller than the window.
-- Text in the search field filters the list, ignoring case. A setting is shown when its label or the name of one of its options contains the text; all settings of a group are shown when the group title contains it. Only groups with settings shown appear, in the list and in the sidebar. When nothing matches, the list shows "No Results". An empty search field shows all settings.
+- Text in the search field filters the list, ignoring case. A setting is shown when its label or the name of one of its options contains the text; all settings of a group are shown when the group title contains it. Only groups with settings shown appear, in the list and in the sidebar. When nothing matches, the list shows "No Results". An empty search field shows all settings. Settings that the chosen theme hides (see the Theme group) are not shown by the search either.
+
+The Theme group:
+
+- Theme: radio buttons Light, Dark, System and Custom in one row, in this order. The default is System.
+- For Light, Dark and Custom the group also shows these rows. They show the values of the chosen theme, and changing them changes that theme.
+  - Page colors: color wells named Text and Background for the page text color and the page background color.
+  - Latin font, Korean font, Monospace font, Font size and Line height: the page fonts (§7.2).
+  - Window colors: color wells named Text and Background for the window text color and the window background color.
+  - Window font: the typeface and the size of the window font.
+- Reset, below these rows, is shown only for Light and Dark. It returns all values of the chosen theme to its default values (§8).
+- For System only the Theme row is shown.
 
 The AI group:
 
@@ -337,7 +380,11 @@ This document is changed only through specification requests. The requester asks
 1. A request is committed only as described in step 1.
 2. The results of steps 2 and 3 are committed automatically on the working branch if no problem occurs. The commit of step 2 is made before step 3 starts. If the build or a test fails, or a conflict within this document appears, nothing is committed and the requester is told.
 3. Commits are made only on the working branch. Pushing, merging into `develop` and pull requests to `main` happen only when the requester instructs them (§11.4).
-4. Commit messages have this form:
+4. Before a pull request from the working branch to `develop` is created, the version is raised on the working branch and committed. The version has the form `major.minor.patch` and is kept in `[workspace.package] version` of `Cargo.toml`.
+   - Unless the requester says otherwise, the patch number is raised by 1.
+   - When the requester asks for a minor or major increase, that number is raised instead. Raising the minor number resets the patch number to 0; raising the major number resets the minor and patch numbers to 0.
+   - A pull request from `develop` to `main` does not raise the version; the release uses the version on `develop`.
+5. Commit messages have this form:
 
 | Work | Commit message |
 |---|---|
@@ -347,6 +394,7 @@ This document is changed only through specification requests. The requester asks
 | Implementation | `Implement STANDARD from request NNN-title` |
 | Documents | `docs: <change>` |
 | Moving a request | `spec: move request NNN-title to merged` |
+| Raising the version | `Raise the version to X.Y.Z` |
 
 ### 11.4 Branches and releases
 

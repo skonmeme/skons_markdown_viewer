@@ -65,7 +65,7 @@
     <line x1="580" y1="224" x2="565" y2="258"/>
     <line x1="660" y1="281" x2="681" y2="281"/>
   </g>
-  <text x="480" y="147" fill="#57606a">merge on instruction</text>
+  <text x="460" y="147" fill="#57606a">raise version, merge on instruction</text>
   <text x="586" y="246" fill="#57606a">pull request merged</text>
 
   <text x="130" y="344" fill="#cf222e">No work is done directly on develop or main.</text>

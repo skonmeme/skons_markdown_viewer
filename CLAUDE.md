@@ -111,7 +111,11 @@ STANDARD is changed only through specification requests. The requester asks for 
 1. A request is committed only as described in step 1.
 2. The results of steps 2 and 3 are committed automatically on the working branch if no problem occurs. The commit of step 2 is made before step 3 starts. If the build or a test fails, or a conflict within STANDARD appears, nothing is committed and the requester is told.
 3. Commits are made only on the working branch. Pushing, merging into `develop` and pull requests to `main` happen only when the requester instructs them (STANDARD §11.4).
-4. Commit messages have this form:
+4. Before a pull request from the working branch to `develop` is created, the version is raised on the working branch and committed. The version has the form `major.minor.patch` and is kept in `[workspace.package] version` of `Cargo.toml`.
+   - Unless the requester says otherwise, the patch number is raised by 1.
+   - When the requester asks for a minor or major increase, that number is raised instead. Raising the minor number resets the patch number to 0; raising the major number resets the minor and patch numbers to 0.
+   - A pull request from `develop` to `main` does not raise the version; the release uses the version on `develop`.
+5. Commit messages have this form:
 
 | Work | Commit message |
 |---|---|
@@ -121,3 +125,4 @@ STANDARD is changed only through specification requests. The requester asks for 
 | Implementation | `Implement STANDARD from request NNN-title` |
 | Documents | `docs: <change>` |
 | Moving a request | `spec: move request NNN-title to merged` |
+| Raising the version | `Raise the version to X.Y.Z` |

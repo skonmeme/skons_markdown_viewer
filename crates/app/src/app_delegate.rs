@@ -11,7 +11,7 @@ use objc2_foundation::{NSNotification, NSObject, NSURL};
 
 use crate::settings_window::SettingsController;
 use crate::util;
-use crate::{help, menu};
+use crate::{help, menu, theme};
 
 thread_local! {
     /// Set when documents were requested on the command line, so that no
@@ -32,6 +32,8 @@ define_class!(
         #[unsafe(method(applicationWillFinishLaunching:))]
         fn will_finish_launching(&self, _notification: &NSNotification) {
             let mtm = self.mtm();
+            theme::apply_appearance(mtm, &theme::current_values());
+            theme::observe_system_appearance(self.as_ref());
             NSApplication::sharedApplication(mtm).setMainMenu(Some(&menu::build(mtm, self)));
             open_command_line_documents(mtm);
         }
@@ -79,6 +81,12 @@ define_class!(
         #[unsafe(method(smvShowHelp:))]
         fn show_help(&self, _sender: Option<&AnyObject>) {
             help::show(self.mtm());
+        }
+
+        /// The appearance of macOS changed (STANDARD §8).
+        #[unsafe(method(smvSystemAppearanceChanged:))]
+        fn system_appearance_changed(&self, _notification: &NSNotification) {
+            theme::system_appearance_changed();
         }
     }
 );

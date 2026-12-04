@@ -60,12 +60,19 @@ Type a command at the start of the search field and press Space: the command tur
 
 Choose **skon's Markdown Viewer > Settings…** (⌘,). Changes apply to all windows at once and are kept.
 
-All settings are in one list. Click **Fonts**, **Colors**, **Margins** or **AI** in the sidebar to go to that part, or type in the search field of the sidebar to see only the settings that contain the text.
+All settings are in one list. Click **Theme**, **Margins** or **AI** in the sidebar to go to that part, or type in the search field of the sidebar to see only the settings that contain the text.
 
 When the window is narrower than 700 points, the sidebar shows only icons; point at an icon to see its name. Click the magnifying glass to widen the sidebar over the list and type in its search field. Choosing an item, pressing Esc or clicking outside the sidebar makes it narrow again. The search text stays and keeps filtering the list; meanwhile the magnifying glass is shown in the accent color.
 
-- **Fonts**: a font set combines a Latin font, a Korean font, a monospaced font for code, a font size and a line height. Korean text (Hangul) uses the Korean font and everything else the Latin font. The Default set cannot be changed: click **+** to make an editable copy, **−** to delete a set and **Rename…** to rename it.
-- **Colors**: **Automatic** follows the Light or Dark appearance of macOS; **Custom** uses the text and background colors you choose.
+- **Theme**: the theme sets the colors and fonts of the document page and of the window frames.
+  - **Light** and **Dark** always look light or dark, whatever the appearance of macOS. **Custom** is a theme of your own.
+  - **System**, the default, uses the values of Light while macOS is in Light mode and those of Dark in Dark mode. It has no values of its own, so the other rows are not shown.
+  - When Light, Dark or Custom is chosen, you can change the values of that theme. Each theme keeps its own values, and System uses the values you give Light and Dark.
+  - **Page colors**: the text (Text) and background (Background) colors of the page. Links, code highlighting and the other colors follow these two.
+  - **Latin font**, **Korean font**, **Monospace font**, **Font size** and **Line height**: the fonts of the page. Korean text (Hangul) uses the Korean font, code the monospaced font and everything else the Latin font.
+  - **Window colors**: the text (Text) and background (Background) colors of the window frames: title bars, the find bar and the Settings window. Buttons and other parts whose colors the app cannot change look dark on a dark window background and light otherwise.
+  - **Window font**: the font and size (10–16 points) of the text in the window frames. The Settings window always uses it at 13 points.
+  - **Reset**: returns all values of Light or Dark to the original ones. Custom has no Reset.
 - **Margins**: **Automatic**, or **Fixed** with a margin from 0 to 480 points.
 - **AI**: the model for AI search.
   - **Apple Foundation Model (on this Mac)**: the default. Whether it can be used now is shown below it.
